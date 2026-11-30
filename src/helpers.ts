@@ -586,7 +586,8 @@ function latestContestationDeadlineMs(): number | null {
  *
  * Throws at once when the head is in a non-closeable state (IDLE / UNKNOWN).
  * A CommandFailed from Hydra for the Close or Fanout we send is recorded and
- * thrown once the wait for FINAL ends (FINAL reached or timeout), not sooner.
+ * thrown only when the head reaches FINAL. Otherwise the error is the timeout
+ * of whichever wait ran out (HeadIsClosed or FINAL).
  *
  * Replaces the per-route close ladder that used to live in /close,
  * /settle/close, and /settle's final step.
