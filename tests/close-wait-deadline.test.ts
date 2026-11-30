@@ -52,7 +52,11 @@ describe('driveHeadToFinal close wait', () => {
         const result = p.then(() => 'ok', (e) => e.message as string);
 
         emit({ tag: 'HeadIsClosed', contestationDeadline: deadlineIn(480_000) });
-        await vi.advanceTimersByTimeAsync(480_000 + CLOSE_FINAL_BUFFER_MS + 1_000);
+        let settled = false;
+        result.then(() => { settled = true; });
+        await vi.advanceTimersByTimeAsync(480_000 + CLOSE_FINAL_BUFFER_MS - 1_000);
+        expect(settled).toBe(false);
+        await vi.advanceTimersByTimeAsync(2_000);
         expect(await result).toMatch(/Timeout waiting for status "FINAL"/);
     });
 
@@ -85,5 +89,19 @@ describe('driveHeadToFinal close wait', () => {
         emit({ tag: 'HeadIsFinalized' });
         await p;
         expect(sent).toEqual(['Fanout']);
+    });
+
+    it('on entry in FANOUT_POSSIBLE with a deadline long past, still sends Fanout and resolves on HeadIsFinalized', async () => {
+        emit({ tag: 'HeadIsClosed', contestationDeadline: deadlineIn(-(CLOSE_FINAL_BUFFER_MS + 60_000)) });
+        emit({ tag: 'ReadyToFanout' });
+        const p = driveHeadToFinal('test');
+        let settled: string | null = null;
+        p.then(() => { settled = 'ok'; }, (e) => { settled = e.message; });
+        expect(sent).toEqual(['Fanout']);
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(settled).toBeNull();
+        emit({ tag: 'HeadIsFinalized' });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(settled).toBe('ok');
     });
 });

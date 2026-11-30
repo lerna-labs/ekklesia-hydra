@@ -584,9 +584,9 @@ function latestContestationDeadlineMs(): number | null {
  * Idempotent: short-circuits on FINAL, picks up mid-sequence from CLOSED or
  * FANOUT_POSSIBLE. Safe to re-invoke after a transient error.
  *
- * Fails fast (instead of waiting out the contestation deadline plus CLOSE_FINAL_BUFFER_MS) when:
- *   - the head is in a non-closeable state (IDLE / UNKNOWN)
- *   - Hydra responds CommandFailed to the Close or Fanout command we send
+ * Throws at once when the head is in a non-closeable state (IDLE / UNKNOWN).
+ * A CommandFailed from Hydra for the Close or Fanout we send is recorded and
+ * thrown once the wait for FINAL ends (FINAL reached or timeout), not sooner.
  *
  * Replaces the per-route close ladder that used to live in /close,
  * /settle/close, and /settle's final step.
@@ -645,7 +645,7 @@ export async function driveHeadToFinal(label: string): Promise<void> {
         try {
             if (hydraMonitor.headStatus === 'FANOUT_POSSIBLE') onStatus('FANOUT_POSSIBLE');
             const deadlineMs = latestContestationDeadlineMs();
-            const waitMs = Math.max((deadlineMs ?? Date.now()) + CLOSE_FINAL_BUFFER_MS - Date.now(), 0);
+            const waitMs = Math.max(deadlineMs ?? 0, Date.now()) + CLOSE_FINAL_BUFFER_MS - Date.now();
             await hydraMonitor.waitForStatus('FINAL', waitMs);
         } finally {
             hydraMonitor.removeListener('status', onStatus);
