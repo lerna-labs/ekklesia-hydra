@@ -230,6 +230,45 @@ Voter submits
 `selection: [{"option":1,"value":40},{"option":2,"value":35},{"option":3,"value":25}]`,
 where `option` is an option value and `value` is the points allocated to it.
 
+### `likert`
+
+Rate every option on a discrete integer scale. `ratingRange` and a non-empty
+`options` list are required. `min`, `max` and the optional `step` (default 1)
+must be integers, `step` must be positive, `max` must be at least `min`, and
+`max - min` must be divisible by `step`.
+
+```json
+{
+  "questionId": "q6",
+  "question": "Rate each program from 1 to 5.",
+  "method": "likert",
+  "options": [
+    {
+      "label": "Research",
+      "value": 1
+    },
+    {
+      "label": "Tooling",
+      "value": 2
+    },
+    {
+      "label": "Outreach",
+      "value": 3
+    }
+  ],
+  "ratingRange": {
+    "min": 1,
+    "max": 5
+  }
+}
+```
+
+Voter submits
+`selection: [{"option":1,"value":4},{"option":2,"value":5},{"option":3,"value":2}]`,
+where `option` is an option value and `value` is the rating given to it. There
+is exactly one entry per option, with no duplicate options, and each `value`
+is on the `ratingRange` grid.
+
 ---
 
 ## `roleWeighting`
@@ -340,6 +379,8 @@ The middleware runs `validateSelections()` against the cached ballot:
   duplicates.
 - `weighted`: all options valid; no duplicate option entries; each `value` is a
   non-negative integer; the values sum to `budget`.
+- `likert`: one `{option, value}` entry per option; no duplicate options; all
+  options valid; each `value` an integer on the `ratingRange` grid.
 - Each entry in `votes[]` carries either `selection` or `abstain: true`, never both;
   abstaining is refused on a question with `requireAnswer: true`.
 

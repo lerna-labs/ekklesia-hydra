@@ -157,8 +157,8 @@ export interface BallotQuestion {
      */
     valueRange?: { min: number; max: number; step?: number };
     /**
-     * For ranked questions — how many options must be ranked.
-     * Defaults to options.length (must rank all).
+     * For ranked questions — how many options must be ranked. Required, and
+     * must be a positive integer no greater than options.length.
      */
     rankCount?: number;
     /**
