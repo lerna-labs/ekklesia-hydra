@@ -12,11 +12,12 @@ const DEMETER_URL = `https://${DEMETER_LABEL}.cardano-preprod.blockfrost-m1.dmtr
 vi.mock('@lerna-labs/hydra-sdk', async (importOriginal) => {
     const actual = await importOriginal<typeof import('@lerna-labs/hydra-sdk')>();
     class FakeWrangler {
-        // Mesh throws a JSON string for a request that never got a response.
+        // Mesh throws a JSON string, {data, headers, status}, for an HTTP error response.
         depositResilient() {
             return Promise.reject(JSON.stringify({
-                code: 'ENOTFOUND',
-                message: `getaddrinfo ENOTFOUND ${DEMETER_LABEL.toLowerCase()}.cardano-preprod.blockfrost-m1.dmtr.host`,
+                data: { message: `no route for ${DEMETER_LABEL.toLowerCase()}.cardano-preprod.blockfrost-m1.dmtr.host` },
+                headers: { 'content-type': 'application/json' },
+                status: 502,
             }));
         }
     }
@@ -44,7 +45,7 @@ describe('deposit failure through the Wrangler path', () => {
 
         const info = getDepositInfo();
         expect(info.status).toBe('FAILED');
-        expect(info.error).toContain('ENOTFOUND');
+        expect(info.error).toContain('502');
         expect(info.error).not.toContain('dmtr.host');
         expect(info.error?.toLowerCase()).not.toContain(DEMETER_LABEL.toLowerCase());
         expect(logged.join('\n').toLowerCase()).not.toContain(DEMETER_LABEL.toLowerCase());
