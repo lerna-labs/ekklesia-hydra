@@ -29,6 +29,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest';
 import { execSync } from 'node:child_process';
 import { blake2b256, bytesToHex } from '@lerna-labs/hydra-proof';
 import type { SignedVotePayload } from '../src/types.js';
+import { blockfrostRequestOptions } from '../src/blockfrost.js';
 
 // ---------------------------------------------------------------------------
 // Config
@@ -137,11 +138,7 @@ async function snapshotHead(label: string) {
 /** Wait for a Blockfrost tx to reach the desired confirmation depth. */
 async function waitForL1Confirmation(txHash: string, minDepth = 2, maxAttempts = 15) {
     if (!BLOCKFROST_KEY) throw new Error('E2E_BLOCKFROST_KEY is required');
-    const isBase = /^https?:\/\//i.test(BLOCKFROST_KEY);
-    const networkPrefix = BLOCKFROST_KEY.startsWith('mainnet') ? 'cardano-mainnet'
-        : BLOCKFROST_KEY.startsWith('preprod') ? 'cardano-preprod' : 'cardano-preview';
-    const bfBase = isBase ? BLOCKFROST_KEY.replace(/\/+$/, '') : `https://${networkPrefix}.blockfrost.io/api/v0`;
-    const bfHeaders: Record<string, string> = isBase ? {} : { project_id: BLOCKFROST_KEY };
+    const { base: bfBase, headers: bfHeaders } = blockfrostRequestOptions(BLOCKFROST_KEY);
 
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
         const txRes = await fetch(`${bfBase}/txs/${txHash}`, { headers: bfHeaders });

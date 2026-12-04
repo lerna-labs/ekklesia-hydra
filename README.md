@@ -65,5 +65,6 @@ Because the value can carry a credential, it is redacted from the error
 responses and log lines of the handlers that reach the provider:
 `/prepare`, `/prepare/cancel`, `/prepare/update`, `/prepare/handoff`,
 `/sweep` and `/start`, including the deposit error that `/start` leaves in
-the deposit status. The other handlers talk only to the Hydra node and the
-TRP. The network the wallet signs for still comes from `HYDRA_NETWORK`.
+the deposit status. `GET /health` also calls the provider, and that check
+reports only a fixed reason, never the URL or the key. No other handler
+calls it. The network the wallet signs for still comes from `HYDRA_NETWORK`.
