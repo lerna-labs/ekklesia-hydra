@@ -10,6 +10,7 @@ import {toBallotSurveyDetails} from '../cip179.js';
 import type {BallotDefinition} from '../types.js';
 import {BALLOT_DEFINITION_PREFIX, BALLOT_INSTANCE_PREFIX, buildAssetName} from '../types.js';
 import {validateBallotDefinition} from '../ballot-validation.js';
+import {blockfrostGet, redactedLog, redactedMessage} from '../blockfrost.js';
 
 const router = Router();
 
@@ -30,22 +31,13 @@ export function isValidTxHash(value: unknown): value is string {
  *
  * Uses Blockfrost's /genesis endpoint to get the network's Shelley genesis
  * parameters (start time + slot length). Works across preview, preprod,
- * and mainnet — the Blockfrost API key determines the network.
+ * and mainnet — the Blockfrost API key, or the base URL it holds, determines the network.
  *
  * Post-Shelley slot length is 1 second on all networks, but we read it
  * from genesis to be safe.
  */
 async function timestampToSlot(isoTimestamp: string, blockfrostKey: string): Promise<number> {
-    const networkPrefix = blockfrostKey.startsWith('mainnet')
-        ? 'cardano-mainnet'
-        : blockfrostKey.startsWith('preprod')
-            ? 'cardano-preprod'
-            : 'cardano-preview';
-
-    const genesisRes = await fetch(
-        `https://${networkPrefix}.blockfrost.io/api/v0/genesis`,
-        { headers: { project_id: blockfrostKey } },
-    );
+    const genesisRes = await blockfrostGet(blockfrostKey, '/genesis');
 
     if (!genesisRes.ok) {
         throw new Error(`Blockfrost /genesis failed: ${genesisRes.status}`);
@@ -63,10 +55,7 @@ async function timestampToSlot(isoTimestamp: string, blockfrostKey: string): Pro
 
     // For post-Shelley networks, the simplest reliable approach:
     // Fetch the latest block to get a known (slot, time) anchor point
-    const latestBlockRes = await fetch(
-        `https://${networkPrefix}.blockfrost.io/api/v0/blocks/latest`,
-        { headers: { project_id: blockfrostKey } },
-    );
+    const latestBlockRes = await blockfrostGet(blockfrostKey, '/blocks/latest');
 
     if (!latestBlockRes.ok) {
         throw new Error(`Blockfrost /blocks/latest failed: ${latestBlockRes.status}`);
@@ -302,8 +291,8 @@ router.post('/prepare', async (req, res) => {
             ],
         });
     } catch (err: any) {
-        console.error('Failed to prepare ballot:', err);
-        return error(res, 'INTERNAL_ERROR', err.message || 'Failed to prepare ballot', 500);
+        console.error('Failed to prepare ballot:', redactedLog(err));
+        return error(res, 'INTERNAL_ERROR', redactedMessage(err) || 'Failed to prepare ballot', 500);
     }
 });
 
@@ -312,16 +301,7 @@ router.post('/prepare', async (req, res) => {
  * Used by the modification guardrail to enforce the timelock buffer.
  */
 async function getCurrentSlot(blockfrostKey: string): Promise<number> {
-    const networkPrefix = blockfrostKey.startsWith('mainnet')
-        ? 'cardano-mainnet'
-        : blockfrostKey.startsWith('preprod')
-            ? 'cardano-preprod'
-            : 'cardano-preview';
-
-    const res = await fetch(
-        `https://${networkPrefix}.blockfrost.io/api/v0/blocks/latest`,
-        { headers: { project_id: blockfrostKey } },
-    );
+    const res = await blockfrostGet(blockfrostKey, '/blocks/latest');
     if (!res.ok) {
         throw new Error(`Blockfrost /blocks/latest failed: ${res.status}`);
     }
@@ -430,8 +410,8 @@ router.post('/prepare/cancel', async (req, res) => {
             refundAddress: refundAddress ?? admin_address,
         });
     } catch (err: any) {
-        console.error('Failed to cancel ballot:', err);
-        return error(res, 'INTERNAL_ERROR', err.message || 'Failed to cancel ballot', 500);
+        console.error('Failed to cancel ballot:', redactedLog(err));
+        return error(res, 'INTERNAL_ERROR', redactedMessage(err) || 'Failed to cancel ballot', 500);
     }
 });
 
@@ -631,8 +611,8 @@ router.post('/prepare/update', async (req, res) => {
             ],
         });
     } catch (err: any) {
-        console.error('Failed to update ballot:', err);
-        return error(res, 'INTERNAL_ERROR', err.message || 'Failed to update ballot', 500);
+        console.error('Failed to update ballot:', redactedLog(err));
+        return error(res, 'INTERNAL_ERROR', redactedMessage(err) || 'Failed to update ballot', 500);
     }
 });
 
@@ -702,15 +682,7 @@ router.post('/prepare/handoff', async (req, res) => {
         // preserve it verbatim on the new output. The fetched UTxO's
         // `output.plutusData` may be populated or not depending on the
         // provider build; the REST API gives us the authoritative bytes.
-        const networkPrefix = blockfrostKey.startsWith('mainnet')
-            ? 'cardano-mainnet'
-            : blockfrostKey.startsWith('preprod')
-                ? 'cardano-preprod'
-                : 'cardano-preview';
-        const utxoRes = await fetch(
-            `https://${networkPrefix}.blockfrost.io/api/v0/txs/${definitionTxHash}/utxos`,
-            { headers: { project_id: blockfrostKey } },
-        );
+        const utxoRes = await blockfrostGet(blockfrostKey, `/txs/${definitionTxHash}/utxos`);
         if (!utxoRes.ok) {
             throw new Error(`Blockfrost /txs/${definitionTxHash}/utxos failed: ${utxoRes.status}`);
         }
@@ -745,8 +717,8 @@ router.post('/prepare/handoff', async (req, res) => {
             destinationAddress: destination,
         });
     } catch (err: any) {
-        console.error('Failed to hand off ballot definition:', err);
-        return error(res, 'INTERNAL_ERROR', err.message || 'Failed to hand off ballot definition', 500);
+        console.error('Failed to hand off ballot definition:', redactedLog(err));
+        return error(res, 'INTERNAL_ERROR', redactedMessage(err) || 'Failed to hand off ballot definition', 500);
     }
 });
 
@@ -825,8 +797,8 @@ router.post('/sweep', async (req, res) => {
             txHash,
         });
     } catch (err: any) {
-        console.error('Failed to sweep wallet:', err);
-        return error(res, 'INTERNAL_ERROR', err.message || 'Failed to sweep wallet', 500);
+        console.error('Failed to sweep wallet:', redactedLog(err));
+        return error(res, 'INTERNAL_ERROR', redactedMessage(err) || 'Failed to sweep wallet', 500);
     }
 });
 
