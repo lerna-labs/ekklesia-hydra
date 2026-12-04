@@ -47,3 +47,24 @@ load (`npm run test:load`) suites need live infrastructure (a running Hydra
 node, IPFS, Blockfrost access, etc.) that CI doesn't have, so they're run
 manually against a real environment and aren't part of the pull request
 gate.
+
+## Layer 1 provider
+
+Layer 1 reads, transaction evaluation and submission go through a
+Blockfrost-compatible API, selected by `BLOCKFROST_API_KEY`:
+
+- A Blockfrost project id (for example `preprod...`) uses
+  `blockfrost.io`; its first characters name the network.
+- A value starting with `http://` or `https://` is the full base URL of a
+  Blockfrost-compatible API and is used as given, with no `project_id`
+  header, so the credential must be part of the URL. On Demeter the API key
+  is the first host label, for example
+  `https://<api key>.cardano-preprod.blockfrost-m1.dmtr.host/api/v0`.
+
+Because the value can carry a credential, it is redacted from the error
+responses and log lines of the handlers that reach the provider:
+`/prepare`, `/prepare/cancel`, `/prepare/update`, `/prepare/handoff`,
+`/sweep` and `/start`, including the deposit error that `/start` leaves in
+the deposit status. `GET /health` also calls the provider, and that check
+reports only a fixed reason, never the URL or the key. No other handler
+calls it. The network the wallet signs for still comes from `HYDRA_NETWORK`.
