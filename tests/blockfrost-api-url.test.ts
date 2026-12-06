@@ -186,4 +186,16 @@ describe('redactBlockfrost with BLOCKFROST_API_URL', () => {
         process.env.BLOCKFROST_API_URL = 'https://node.example.test/api/v0';
         expect(redactBlockfrost('refused by node.example.test')).toBe('refused by [redacted]');
     });
+
+    it('treats a whitespace-only URL as unset', () => {
+        process.env.BLOCKFROST_API_KEY = KEY;
+        process.env.BLOCKFROST_API_URL = '   ';
+        expect(redactBlockfrost('a   b')).toBe('a   b');
+    });
+
+    it('redacts the host of a URL with leading whitespace', () => {
+        process.env.BLOCKFROST_API_URL = '  https://secretlabel.node.example.test/api/v0';
+        const out = redactBlockfrost('getaddrinfo ENOTFOUND secretlabel.node.example.test');
+        expect(out).not.toContain('secretlabel');
+    });
 });

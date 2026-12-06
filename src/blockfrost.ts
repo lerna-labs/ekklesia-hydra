@@ -97,7 +97,7 @@ function secretsOf(...values: Array<string | undefined>): string[] {
 export function redactBlockfrost(
     text: string,
     key: string | undefined = process.env.BLOCKFROST_API_KEY,
-    apiUrl: string | undefined = process.env.BLOCKFROST_API_URL,
+    apiUrl: string | undefined = process.env.BLOCKFROST_API_URL?.trim(),
 ): string {
     if (!key && !apiUrl) return text;
     // Case-insensitive: a hostname is lower-cased by the URL parser and by resolver errors.
