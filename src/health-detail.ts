@@ -7,7 +7,7 @@
  * list of reasons.
  */
 
-import { blockfrostApiUrl, blockfrostKeyIsUrl } from './blockfrost.js';
+import { blockfrostApiUrl, blockfrostKeyProblem } from './blockfrost.js';
 import { IPFS_API_URL, TRP_URL } from './helpers.js';
 import { BALLOT_DEFINITION_PREFIX, BALLOT_INSTANCE_PREFIX } from './types.js';
 
@@ -136,7 +136,7 @@ async function probeBlockfrost(): Promise<ProbeResult> {
     const key = process.env.BLOCKFROST_API_KEY;
     const apiUrl = blockfrostApiUrl();
     if (!key && !apiUrl) return { state: 'not_configured', reason: 'not_configured', checkedAt: new Date().toISOString() };
-    if (blockfrostKeyIsUrl(key)) return down('provider_error');
+    if (blockfrostKeyProblem(key)) return down('provider_error');
     // Resolved as Mesh's BlockfrostProvider does: a value starting with http or /
     // is the base URL itself (no project_id header); anything else is a project
     // id whose first seven characters name the network.

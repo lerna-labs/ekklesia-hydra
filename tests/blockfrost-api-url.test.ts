@@ -112,6 +112,58 @@ describe('blockfrostRequestOptions with BLOCKFROST_API_URL', () => {
     });
 });
 
+const BLOCKFROST_KEY = `preprod${'A1b2C3d4'.repeat(4)}`;
+const KNOWN_KEYS: Array<[string, string, string, string]> = [
+    ['Blockfrost', BLOCKFROST_KEY, 'https://cardano-preprod.blockfrost.io', 'https://CARDANO-PREPROD.BLOCKFROST.IO/api/v0'],
+    ['Iagon Insight', 'iagi_secretkey123', 'https://preprod.insight.iagon.com/api/v0', 'https://insight.iagon.com'],
+    ['Nexus', 'nxs_secretkey123', 'https://nexus.gerowallet.io', 'https://nexus.gerowallet.io/api/v0'],
+];
+
+describe('a key with a known provider format', () => {
+    for (const [name, key, ownUrl, ownUrl2] of KNOWN_KEYS) {
+        it(`${name}: allowed against its own host`, () => {
+            for (const url of [ownUrl, ownUrl2]) {
+                process.env.BLOCKFROST_API_URL = url;
+                expect(blockfrostRequestOptions(key).headers).toEqual({ project_id: key });
+                expect(() => createBlockfrostProvider(key)).not.toThrow();
+            }
+        });
+
+        it(`${name}: refused against another host, naming both variables and the provider but no value`, () => {
+            const others = [...KNOWN_KEYS.filter((k) => k[0] !== name).map((k) => k[2]), 'https://nexus.gerowallet.io.evil.test', origin];
+            for (const url of others) {
+                process.env.BLOCKFROST_API_URL = url;
+                let message = '';
+                try { blockfrostRequestOptions(key); } catch (e) { message = (e as Error).message; }
+                expect(message).toContain('BLOCKFROST_API_KEY');
+                expect(message).toContain('BLOCKFROST_API_URL');
+                expect(message).toContain(name);
+                expect(message).not.toContain(key);
+                expect(message).not.toContain(new URL(url).hostname);
+                expect(() => createBlockfrostProvider(key)).toThrow(name);
+            }
+        });
+
+        it(`${name}: no request reaches the stub server, whether from a raw request or the health probe`, async () => {
+            process.env.BLOCKFROST_API_URL = origin;
+            process.env.BLOCKFROST_API_KEY = key;
+            expect(() => blockfrostGet(key, '/genesis')).toThrow(name);
+            const probes = await getHealthProbes();
+            expect(probes.blockfrost).toMatchObject({ state: 'down', reason: 'provider_error' });
+            expect(seen).toEqual([]);
+        });
+    }
+
+    it('a key with no known format is allowed against any host', async () => {
+        process.env.BLOCKFROST_API_URL = origin;
+        process.env.BLOCKFROST_API_KEY = 'someNewProviderKey';
+        await blockfrostGet('someNewProviderKey', '/genesis');
+        expect(seen).toEqual([{ path: '/api/v0/genesis', projectId: 'someNewProviderKey' }]);
+        process.env.BLOCKFROST_API_URL = 'https://preprod.insight.iagon.com';
+        expect(blockfrostRequestOptions('someNewProviderKey').headers).toEqual({ project_id: 'someNewProviderKey' });
+    });
+});
+
 describe('requests to a stub server', () => {
     it('blockfrostGet sends the normalised path and the project_id header', async () => {
         process.env.BLOCKFROST_API_URL = `${origin}/`;

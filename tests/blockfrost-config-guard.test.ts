@@ -136,6 +136,39 @@ describe('BLOCKFROST_API_KEY holding a base URL while BLOCKFROST_API_URL is set'
     }
 });
 
+describe('a key with a known provider format against another provider host', () => {
+    const saved: Record<string, string | undefined> = {};
+
+    beforeEach(() => {
+        for (const name of ['BLOCKFROST_API_KEY', 'BLOCKFROST_API_URL']) {
+            saved[name] = process.env[name];
+            delete process.env[name];
+        }
+        process.env.BLOCKFROST_API_URL = 'https://preprod.insight.iagon.com/api/v0';
+        process.env.BLOCKFROST_API_KEY = 'nxs_secretkey123';
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+        for (const [name, value] of Object.entries(saved)) {
+            if (value === undefined) delete process.env[name];
+            else process.env[name] = value;
+        }
+    });
+
+    it('POST /prepare/cancel is refused with 503 CLIENT_INIT_FAILED naming the provider', async () => {
+        const res = makeRes();
+        await handlerOf(ballotRouter, '/prepare/cancel')({ body: cancelBody }, res);
+        expect(res.statusCode).toBe(503);
+        expect(res.body).toMatchObject({ status: 'ERROR', code: 'CLIENT_INIT_FAILED' });
+        expect(res.body.message).toContain('Nexus');
+        expect(res.body.message).toContain('BLOCKFROST_API_URL');
+        expect(res.body.message).not.toContain('nxs_secretkey123');
+        expect(res.body.message).not.toContain('insight.iagon.com');
+    });
+});
+
 describe('POST /start Blockfrost guard', () => {
     const saved: Record<string, string | undefined> = {};
 

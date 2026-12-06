@@ -26,10 +26,38 @@ export function blockfrostKeyIsUrl(key: string | undefined = process.env.BLOCKFR
     return Boolean(blockfrostApiUrl() && key && isBlockfrostBaseUrl(key.trim()));
 }
 
+/** Known key formats and the hosts that issue them. A key matching none is allowed to any host. */
+const KNOWN_KEY_FORMATS: Array<{name: string; key: RegExp; host: (hostname: string) => boolean}> = [
+    {name: 'Blockfrost', key: /^(mainnet|preprod|preview)[0-9A-Za-z]{32}$/, host: (h) => h === 'blockfrost.io' || h.endsWith('.blockfrost.io')},
+    {name: 'Iagon Insight', key: /^iagi_/, host: (h) => h === 'insight.iagon.com' || h.endsWith('.insight.iagon.com')},
+    {name: 'Nexus', key: /^nxs_/, host: (h) => h === 'nexus.gerowallet.io'},
+];
+
+/** The provider whose key format `key` has, when BLOCKFROST_API_URL points at a host that is not that provider's. */
+function blockfrostKeyMismatch(key: string | undefined): string | undefined {
+    const apiUrl = blockfrostApiUrl();
+    const trimmed = key?.trim();
+    if (!apiUrl || !trimmed) return undefined;
+    const known = KNOWN_KEY_FORMATS.find((f) => f.key.test(trimmed));
+    if (!known) return undefined;
+    let hostname = '';
+    try { hostname = new URL(apiUrl).hostname.toLowerCase(); } catch { /* an unparseable URL matches no host */ }
+    return known.host(hostname) ? undefined : known.name;
+}
+
+/** Why `key` must not be sent to BLOCKFROST_API_URL, without any configured value; undefined when it can be. */
+export function blockfrostKeyProblem(key: string | undefined = process.env.BLOCKFROST_API_KEY): string | undefined {
+    if (blockfrostKeyIsUrl(key)) return BLOCKFROST_KEY_IS_URL;
+    const provider = blockfrostKeyMismatch(key);
+    return provider
+        ? `BLOCKFROST_API_KEY has the format of a ${provider} key, but the host of BLOCKFROST_API_URL is not ${provider}'s`
+        : undefined;
+}
+
 /** Why the Blockfrost configuration cannot be used, without any configured value; undefined when it can. */
 export function blockfrostConfigProblem(): string | undefined {
     if (!hasBlockfrostConfig()) return BLOCKFROST_CONFIG_MISSING;
-    return blockfrostKeyIsUrl() ? BLOCKFROST_KEY_IS_URL : undefined;
+    return blockfrostKeyProblem();
 }
 
 /** BLOCKFROST_API_URL normalised to end in exactly /api/v0, or undefined when unset. */
@@ -49,7 +77,8 @@ export function blockfrostRequestOptions(
     apiUrl: string | undefined = blockfrostApiUrl(),
 ): { base: string; headers: Record<string, string> } {
     if (apiUrl) {
-        if (blockfrostKeyIsUrl(key)) throw new Error(BLOCKFROST_KEY_IS_URL);
+        const problem = blockfrostKeyProblem(key);
+        if (problem) throw new Error(problem);
         return {base: apiUrl, headers: key ? {project_id: key} : {}};
     }
     if (!key) throw new Error(BLOCKFROST_CONFIG_MISSING);
@@ -80,7 +109,8 @@ export function blockfrostGet(key: string | undefined, path: string): Promise<Re
 export function createBlockfrostProvider(key: string | undefined): BlockfrostProvider {
     const apiUrl = blockfrostApiUrl();
     if (!apiUrl) return new BlockfrostProvider(key as string);
-    if (blockfrostKeyIsUrl(key)) throw new Error(BLOCKFROST_KEY_IS_URL);
+    const problem = blockfrostKeyProblem(key);
+    if (problem) throw new Error(problem);
     const provider = new BlockfrostProvider(apiUrl);
     if (key) {
         (provider as unknown as { _axiosInstance: { defaults: { headers: { common: Record<string, string> } } } })

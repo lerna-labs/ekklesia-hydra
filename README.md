@@ -76,6 +76,13 @@ so `POST /start` refuses while `BLOCKFROST_API_URL` is set. With it unset,
 `POST /start` needs `BLOCKFROST_API_KEY` as before. With
 `BLOCKFROST_API_URL` set, a `BLOCKFROST_API_KEY` that holds a base URL is
 refused, so the URL is never sent as a header.
+A `BLOCKFROST_API_KEY` in the format of a known provider is also refused when
+the host of `BLOCKFROST_API_URL` is not that provider's, so a key left over
+from one provider is not sent to another. The known formats are a Blockfrost
+project id (`mainnet`, `preprod` or `preview` followed by 32 letters and
+digits, host `blockfrost.io`), an Iagon Insight key (`iagi_` prefix, host
+`insight.iagon.com`) and a Nexus key (`nxs_` prefix, host
+`nexus.gerowallet.io`). A key in any other format is allowed to any host.
 
 Because the values can carry a credential, they are redacted from the error
 responses and log lines of the handlers that reach the provider:
