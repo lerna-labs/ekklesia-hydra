@@ -80,9 +80,11 @@ A `BLOCKFROST_API_KEY` in the format of a known provider is also refused when
 the host of `BLOCKFROST_API_URL` is not that provider's, so a key left over
 from one provider is not sent to another. The known formats are a Blockfrost
 project id (`mainnet`, `preprod` or `preview` followed by 32 letters and
-digits, host `blockfrost.io`), an Iagon Insight key (`iagi_` prefix, host
-`insight.iagon.com`) and a Nexus key (`nxs_` prefix, host
-`nexus.gerowallet.io`). A key in any other format is allowed to any host.
+digits, host `blockfrost.io` or a subdomain of it), an Iagon Insight key
+(`iagi_` prefix, host `insight.iagon.com` or a subdomain of it) and a Nexus
+key (`nxs_` prefix, host exactly `nexus.gerowallet.io`). A key in any other
+format is allowed to any host. `BLOCKFROST_API_URL` must be an `http://` or
+`https://` URL; any other value is refused.
 
 Because the values can carry a credential, they are redacted from the error
 responses and log lines of the handlers that reach the provider:

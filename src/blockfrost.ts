@@ -40,9 +40,7 @@ function blockfrostKeyMismatch(key: string | undefined): string | undefined {
     if (!apiUrl || !trimmed) return undefined;
     const known = KNOWN_KEY_FORMATS.find((f) => f.key.test(trimmed));
     if (!known) return undefined;
-    let hostname = '';
-    try { hostname = new URL(apiUrl).hostname.toLowerCase(); } catch { /* an unparseable URL matches no host */ }
-    return known.host(hostname) ? undefined : known.name;
+    return known.host(new URL(apiUrl).hostname) ? undefined : known.name;
 }
 
 /** Why `key` must not be sent to BLOCKFROST_API_URL, without any configured value; undefined when it can be. */
@@ -50,21 +48,47 @@ export function blockfrostKeyProblem(key: string | undefined = process.env.BLOCK
     if (blockfrostKeyIsUrl(key)) return BLOCKFROST_KEY_IS_URL;
     const provider = blockfrostKeyMismatch(key);
     return provider
-        ? `BLOCKFROST_API_KEY has the format of a ${provider} key, but the host of BLOCKFROST_API_URL is not ${provider}'s`
+        ? `BLOCKFROST_API_KEY has the format of ${/^[aeiou]/i.test(provider) ? 'an' : 'a'} ${provider} key, but the host of BLOCKFROST_API_URL is not ${provider}'s`
         : undefined;
 }
 
 /** Why the Blockfrost configuration cannot be used, without any configured value; undefined when it can. */
 export function blockfrostConfigProblem(): string | undefined {
-    if (!hasBlockfrostConfig()) return BLOCKFROST_CONFIG_MISSING;
-    return blockfrostKeyProblem();
+    try {
+        if (!hasBlockfrostConfig()) return BLOCKFROST_CONFIG_MISSING;
+        return blockfrostKeyProblem();
+    } catch (err) {
+        return (err as Error).message;
+    }
 }
 
-/** BLOCKFROST_API_URL normalised to end in exactly /api/v0, or undefined when unset. */
+/** Message for a BLOCKFROST_API_URL that is not an http or https URL. */
+export const BLOCKFROST_URL_INVALID = 'BLOCKFROST_API_URL must be an http:// or https:// URL';
+
+/** True when BLOCKFROST_API_URL holds anything but whitespace, valid or not. */
+export function blockfrostUrlIsSet(): boolean {
+    return Boolean(process.env.BLOCKFROST_API_URL?.trim());
+}
+
+/**
+ * BLOCKFROST_API_URL parsed once and normalised to end in exactly /api/v0, with
+ * a lower-case scheme and host (Mesh reads only a lower-case http prefix as a
+ * URL). Undefined when unset; throws, without the value, when it is not an
+ * http or https URL.
+ */
 export function blockfrostApiUrl(): string | undefined {
-    const url = process.env.BLOCKFROST_API_URL?.trim();
-    if (!url) return undefined;
-    return `${url.replace(/\/+$/, '').replace(/\/api\/v0$/i, '').replace(/\/+$/, '')}/api/v0`;
+    const raw = process.env.BLOCKFROST_API_URL?.trim();
+    if (!raw) return undefined;
+    let url: URL;
+    try {
+        url = new URL(raw);
+    } catch {
+        throw new Error(BLOCKFROST_URL_INVALID);
+    }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error(BLOCKFROST_URL_INVALID);
+    url.pathname = `${url.pathname.replace(/\/+$/, '').replace(/\/api\/v0$/i, '').replace(/\/+$/, '')}/api/v0`;
+    url.hash = '';
+    return url.toString();
 }
 
 /**
@@ -72,10 +96,8 @@ export function blockfrostApiUrl(): string | undefined {
  * when set, is the base and carries `key` as project_id when there is one.
  * Otherwise `key` is a project id or, starting with http(s)://, a base URL.
  */
-export function blockfrostRequestOptions(
-    key: string | undefined,
-    apiUrl: string | undefined = blockfrostApiUrl(),
-): { base: string; headers: Record<string, string> } {
+export function blockfrostRequestOptions(key: string | undefined): { base: string; headers: Record<string, string> } {
+    const apiUrl = blockfrostApiUrl();
     if (apiUrl) {
         const problem = blockfrostKeyProblem(key);
         if (problem) throw new Error(problem);

@@ -26,6 +26,7 @@ import ballotRouter from '../src/routes/ballot.js';
 import { getHealthProbes, __resetHealthDetailForTests } from '../src/health-detail.js';
 import {
     blockfrostApiUrl,
+    blockfrostConfigProblem,
     blockfrostGet,
     blockfrostRequestOptions,
     createBlockfrostProvider,
@@ -112,6 +113,35 @@ describe('blockfrostRequestOptions with BLOCKFROST_API_URL', () => {
     });
 });
 
+describe('a BLOCKFROST_API_URL that Mesh would not read as a URL', () => {
+    it('is parsed once and given a lower-case scheme and host', () => {
+        process.env.BLOCKFROST_API_URL = 'HTTPS://PREPROD.INSIGHT.IAGON.COM/';
+        expect(blockfrostApiUrl()).toBe('https://preprod.insight.iagon.com/api/v0');
+        expect(blockfrostRequestOptions(undefined).base).toBe('https://preprod.insight.iagon.com/api/v0');
+    });
+
+    it('gives the Mesh provider a lower-case base URL', () => {
+        process.env.BLOCKFROST_API_URL = `HTTP://${origin.slice('http://'.length).toUpperCase()}`;
+        const provider = createBlockfrostProvider(undefined) as unknown as { _axiosInstance: { defaults: { baseURL: string } } };
+        expect(provider._axiosInstance.defaults.baseURL).toBe(`${origin}/api/v0`);
+    });
+
+    for (const bad of ['preprod.insight.iagon.com', 'ftp://preprod.insight.iagon.com', 'not a url']) {
+        it(`refuses "${bad}" without echoing it, and nothing is sent`, async () => {
+            process.env.BLOCKFROST_API_URL = bad;
+            process.env.BLOCKFROST_API_KEY = KEY;
+            expect(() => blockfrostRequestOptions(KEY)).toThrow('BLOCKFROST_API_URL');
+            expect(() => blockfrostGet(KEY, '/genesis')).toThrow('BLOCKFROST_API_URL');
+            expect(() => createBlockfrostProvider(KEY)).toThrow('BLOCKFROST_API_URL');
+            expect(blockfrostConfigProblem()).toContain('BLOCKFROST_API_URL');
+            expect(blockfrostConfigProblem()).not.toContain(bad);
+            const probes = await getHealthProbes();
+            expect(probes.blockfrost).toMatchObject({ state: 'down', reason: 'provider_error' });
+            expect(seen).toEqual([]);
+        });
+    }
+});
+
 const BLOCKFROST_KEY = `preprod${'A1b2C3d4'.repeat(4)}`;
 const KNOWN_KEYS: Array<[string, string, string, string]> = [
     ['Blockfrost', BLOCKFROST_KEY, 'https://cardano-preprod.blockfrost.io', 'https://CARDANO-PREPROD.BLOCKFROST.IO/api/v0'],
@@ -142,6 +172,14 @@ describe('a key with a known provider format', () => {
                 expect(message).not.toContain(new URL(url).hostname);
                 expect(() => createBlockfrostProvider(key)).toThrow(name);
             }
+        });
+
+        it(`${name}: the message uses the right article`, () => {
+            process.env.BLOCKFROST_API_URL = 'https://other.test';
+            const article = name === 'Iagon Insight' ? 'an' : 'a';
+            expect(blockfrostConfigProblem()).toBeUndefined();
+            process.env.BLOCKFROST_API_KEY = key;
+            expect(blockfrostConfigProblem()).toContain(`format of ${article} ${name} key`);
         });
 
         it(`${name}: no request reaches the stub server, whether from a raw request or the health probe`, async () => {

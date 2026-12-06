@@ -10,7 +10,7 @@ import { validateBallotDefinition } from '../ballot-validation.js';
 import { buildPrimeSnapshotTx, hydraValueToAmounts, type Amount } from '../tx-builder.js';
 import { adminActionLimiter } from '../rate-limit.js';
 import { countVoterTokens, getHealthProbes, getRegisteredVoters } from '../health-detail.js';
-import { blockfrostApiUrl, redactedLog, redactedMessage, redactedText } from '../blockfrost.js';
+import { blockfrostUrlIsSet, redactedLog, redactedMessage, redactedText } from '../blockfrost.js';
 
 const router = Router();
 
@@ -501,7 +501,7 @@ router.post('/start', adminActionLimiter, async (req, res) => {
     // the head state). The construction sits in a try/catch because an async
     // handler in Express 4 does not turn a synchronous throw into a response on
     // its own: the request would otherwise hang until the client times out.
-    if (blockfrostApiUrl()) {
+    if (blockfrostUrlIsSet()) {
         return error(
             res,
             'CLIENT_INIT_FAILED',
