@@ -7,7 +7,7 @@
  * Configurable via environment variables:
  *   E2E_API_URL        — middleware base URL
  *   E2E_API_KEY        — x-api-key header value
- *   E2E_BLOCKFROST_KEY — Blockfrost project ID
+ *   E2E_BLOCKFROST_KEY — Blockfrost project ID, or a Blockfrost-compatible base URL
  *   E2E_CLOSE_TOKEN    — close token (default: shutitdown)
  *   LOAD_VOTERS        — number of voters to register (default: 10)
  *
