@@ -12,7 +12,7 @@ export function isBlockfrostBaseUrl(key: string): boolean {
 
 /** True when BLOCKFROST_API_KEY or BLOCKFROST_API_URL is set. */
 export function hasBlockfrostConfig(): boolean {
-    return Boolean(process.env.BLOCKFROST_API_KEY || process.env.BLOCKFROST_API_URL);
+    return Boolean(process.env.BLOCKFROST_API_KEY || blockfrostApiUrl());
 }
 
 /** Message for a handler or guard that finds neither variable set. */

@@ -63,14 +63,17 @@ Blockfrost-compatible API, selected by `BLOCKFROST_API_KEY`:
 
 `BLOCKFROST_API_URL` is an optional base URL for a Blockfrost-compatible API
 that wants the key in the `project_id` header, as Blockfrost does (Iagon
-Insight, `https://preprod.insight.iagon.com/api/v0`, is one). When it is set,
-the express API's own layer 1 calls (the raw requests, the health probe and
-the Mesh providers it builds) go to it and send `project_id:
+Insight, `https://preprod.insight.iagon.com/api/v0`, is one). When it is
+set, the express API's own layer 1 calls (the raw requests, the health probe
+and the Mesh providers it builds) go to it and send `project_id:
 <BLOCKFROST_API_KEY>` when `BLOCKFROST_API_KEY` is set. The URL is accepted
-with or without a trailing `/api/v0`. A URL with no key is allowed. `POST /start` and the L1 ballot handlers need
-`BLOCKFROST_API_URL`, `BLOCKFROST_API_KEY` or both, and name both variables
-when neither is set. `getAdmin` and `Wrangler` come from
-`@lerna-labs/hydra-sdk` and build their own providers.
+with or without a trailing `/api/v0`. A URL with no key is allowed. The L1
+ballot handlers need `BLOCKFROST_API_URL`, `BLOCKFROST_API_KEY` or both, and
+name both variables when neither is set. `getAdmin` and `Wrangler` come from
+`@lerna-labs/hydra-sdk` and build their own providers. The deposit in `POST
+/start` goes through `Wrangler`, which does not read `BLOCKFROST_API_URL`,
+so `POST /start` refuses while `BLOCKFROST_API_URL` is set. With it unset,
+`POST /start` needs `BLOCKFROST_API_KEY` as before.
 
 Because the values can carry a credential, they are redacted from the error
 responses and log lines of the handlers that reach the provider:
