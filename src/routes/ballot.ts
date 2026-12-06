@@ -10,7 +10,7 @@ import {toBallotSurveyDetails} from '../cip179.js';
 import type {BallotDefinition} from '../types.js';
 import {BALLOT_DEFINITION_PREFIX, BALLOT_INSTANCE_PREFIX, buildAssetName} from '../types.js';
 import {validateBallotDefinition} from '../ballot-validation.js';
-import {BLOCKFROST_CONFIG_MISSING, blockfrostGet, createBlockfrostProvider, hasBlockfrostConfig, redactedLog, redactedMessage} from '../blockfrost.js';
+import {blockfrostConfigProblem, blockfrostGet, createBlockfrostProvider, redactedLog, redactedMessage} from '../blockfrost.js';
 
 const router = Router();
 
@@ -110,8 +110,9 @@ router.post('/prepare', async (req, res) => {
     try {
         // --- 1. Initialize wallet with L1 fetcher and timelocked native script ---
         const blockfrostKey = process.env.BLOCKFROST_API_KEY;
-        if (!hasBlockfrostConfig()) {
-            return error(res, 'CLIENT_INIT_FAILED', BLOCKFROST_CONFIG_MISSING, 503);
+        const configProblem = blockfrostConfigProblem();
+        if (configProblem) {
+            return error(res, 'CLIENT_INIT_FAILED', configProblem, 503);
         }
         const blockfrost = createBlockfrostProvider(blockfrostKey);
         const admin_wallet: MeshWallet = await getAdmin(blockfrostKey);
@@ -339,8 +340,9 @@ router.post('/prepare/cancel', async (req, res) => {
 
     try {
         const blockfrostKey = process.env.BLOCKFROST_API_KEY;
-        if (!hasBlockfrostConfig()) {
-            return error(res, 'CLIENT_INIT_FAILED', BLOCKFROST_CONFIG_MISSING, 503);
+        const configProblem = blockfrostConfigProblem();
+        if (configProblem) {
+            return error(res, 'CLIENT_INIT_FAILED', configProblem, 503);
         }
         const blockfrost = createBlockfrostProvider(blockfrostKey);
         const admin_wallet: MeshWallet = await getAdmin(blockfrostKey);
@@ -458,8 +460,9 @@ router.post('/prepare/update', async (req, res) => {
 
     try {
         const blockfrostKey = process.env.BLOCKFROST_API_KEY;
-        if (!hasBlockfrostConfig()) {
-            return error(res, 'CLIENT_INIT_FAILED', BLOCKFROST_CONFIG_MISSING, 503);
+        const configProblem = blockfrostConfigProblem();
+        if (configProblem) {
+            return error(res, 'CLIENT_INIT_FAILED', configProblem, 503);
         }
         const blockfrost = createBlockfrostProvider(blockfrostKey);
         const admin_wallet: MeshWallet = await getAdmin(blockfrostKey);
@@ -656,8 +659,9 @@ router.post('/prepare/handoff', async (req, res) => {
 
     try {
         const blockfrostKey = process.env.BLOCKFROST_API_KEY;
-        if (!hasBlockfrostConfig()) {
-            return error(res, 'CLIENT_INIT_FAILED', BLOCKFROST_CONFIG_MISSING, 503);
+        const configProblem = blockfrostConfigProblem();
+        if (configProblem) {
+            return error(res, 'CLIENT_INIT_FAILED', configProblem, 503);
         }
         const blockfrost = createBlockfrostProvider(blockfrostKey);
         const admin_wallet: MeshWallet = await getAdmin(blockfrostKey);
@@ -739,8 +743,9 @@ router.post('/sweep', async (req, res) => {
 
     try {
         const blockfrostKey = process.env.BLOCKFROST_API_KEY;
-        if (!hasBlockfrostConfig()) {
-            return error(res, 'CLIENT_INIT_FAILED', BLOCKFROST_CONFIG_MISSING, 503);
+        const configProblem = blockfrostConfigProblem();
+        if (configProblem) {
+            return error(res, 'CLIENT_INIT_FAILED', configProblem, 503);
         }
         const blockfrost = createBlockfrostProvider(blockfrostKey);
         const admin_wallet: MeshWallet = await getAdmin(blockfrostKey);

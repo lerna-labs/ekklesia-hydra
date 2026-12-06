@@ -73,7 +73,9 @@ name both variables when neither is set. `getAdmin` and `Wrangler` come from
 `@lerna-labs/hydra-sdk` and build their own providers. The deposit in `POST
 /start` goes through `Wrangler`, which does not read `BLOCKFROST_API_URL`,
 so `POST /start` refuses while `BLOCKFROST_API_URL` is set. With it unset,
-`POST /start` needs `BLOCKFROST_API_KEY` as before.
+`POST /start` needs `BLOCKFROST_API_KEY` as before. With
+`BLOCKFROST_API_URL` set, a `BLOCKFROST_API_KEY` that holds a base URL is
+refused, so the URL is never sent as a header.
 
 Because the values can carry a credential, they are redacted from the error
 responses and log lines of the handlers that reach the provider:

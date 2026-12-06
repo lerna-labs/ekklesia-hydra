@@ -99,6 +99,43 @@ describe('Blockfrost configuration guard', () => {
     }
 });
 
+describe('BLOCKFROST_API_KEY holding a base URL while BLOCKFROST_API_URL is set', () => {
+    const saved: Record<string, string | undefined> = {};
+    const DEMETER = 'https://secretlabel.cardano-preprod.blockfrost-m1.dmtr.host/api/v0';
+
+    beforeEach(() => {
+        for (const name of ['BLOCKFROST_API_KEY', 'BLOCKFROST_API_URL']) {
+            saved[name] = process.env[name];
+            delete process.env[name];
+        }
+        process.env.BLOCKFROST_API_URL = 'https://h.test/api/v0';
+        process.env.BLOCKFROST_API_KEY = DEMETER;
+        vi.spyOn(hydraMonitor, 'headStatus', 'get').mockReturnValue('IDLE' as any);
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+        for (const [name, value] of Object.entries(saved)) {
+            if (value === undefined) delete process.env[name];
+            else process.env[name] = value;
+        }
+    });
+
+    for (const [path, body] of [['/prepare/cancel', cancelBody], ['/sweep', {}]] as Array<[string, any]>) {
+        it(`POST ${path} is refused with 503 CLIENT_INIT_FAILED and no value in the message`, async () => {
+            const res = makeRes();
+            await handlerOf(ballotRouter, path)({ body }, res);
+            expect(res.statusCode).toBe(503);
+            expect(res.body).toMatchObject({ status: 'ERROR', code: 'CLIENT_INIT_FAILED' });
+            expect(res.body.message).toContain('BLOCKFROST_API_KEY');
+            expect(res.body.message).toContain('BLOCKFROST_API_URL');
+            expect(res.body.message).not.toContain('secretlabel');
+            expect(res.body.message).not.toContain('h.test');
+        });
+    }
+});
+
 describe('POST /start Blockfrost guard', () => {
     const saved: Record<string, string | undefined> = {};
 

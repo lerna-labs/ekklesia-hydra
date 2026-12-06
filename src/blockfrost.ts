@@ -18,6 +18,20 @@ export function hasBlockfrostConfig(): boolean {
 /** Message for a handler or guard that finds neither variable set. */
 export const BLOCKFROST_CONFIG_MISSING = 'Missing required environment variable: BLOCKFROST_API_KEY or BLOCKFROST_API_URL';
 
+/** Message for BLOCKFROST_API_KEY holding a base URL while BLOCKFROST_API_URL is set. */
+export const BLOCKFROST_KEY_IS_URL = 'BLOCKFROST_API_KEY must hold only the key when BLOCKFROST_API_URL is set';
+
+/** True when BLOCKFROST_API_URL is set and BLOCKFROST_API_KEY holds a base URL, which would be sent as the project_id header. */
+export function blockfrostKeyIsUrl(key: string | undefined = process.env.BLOCKFROST_API_KEY): boolean {
+    return Boolean(blockfrostApiUrl() && key && isBlockfrostBaseUrl(key.trim()));
+}
+
+/** Why the Blockfrost configuration cannot be used, without any configured value; undefined when it can. */
+export function blockfrostConfigProblem(): string | undefined {
+    if (!hasBlockfrostConfig()) return BLOCKFROST_CONFIG_MISSING;
+    return blockfrostKeyIsUrl() ? BLOCKFROST_KEY_IS_URL : undefined;
+}
+
 /** BLOCKFROST_API_URL normalised to end in exactly /api/v0, or undefined when unset. */
 export function blockfrostApiUrl(): string | undefined {
     const url = process.env.BLOCKFROST_API_URL?.trim();
@@ -35,6 +49,7 @@ export function blockfrostRequestOptions(
     apiUrl: string | undefined = blockfrostApiUrl(),
 ): { base: string; headers: Record<string, string> } {
     if (apiUrl) {
+        if (blockfrostKeyIsUrl(key)) throw new Error(BLOCKFROST_KEY_IS_URL);
         return {base: apiUrl, headers: key ? {project_id: key} : {}};
     }
     if (!key) throw new Error(BLOCKFROST_CONFIG_MISSING);
@@ -65,6 +80,7 @@ export function blockfrostGet(key: string | undefined, path: string): Promise<Re
 export function createBlockfrostProvider(key: string | undefined): BlockfrostProvider {
     const apiUrl = blockfrostApiUrl();
     if (!apiUrl) return new BlockfrostProvider(key as string);
+    if (blockfrostKeyIsUrl(key)) throw new Error(BLOCKFROST_KEY_IS_URL);
     const provider = new BlockfrostProvider(apiUrl);
     if (key) {
         (provider as unknown as { _axiosInstance: { defaults: { headers: { common: Record<string, string> } } } })

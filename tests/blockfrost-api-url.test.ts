@@ -98,12 +98,17 @@ describe('blockfrostRequestOptions with BLOCKFROST_API_URL', () => {
         expect(blockfrostRequestOptions(undefined)).toEqual({ base: 'https://h.test/api/v0', headers: {} });
     });
 
-    it('takes precedence over a base URL held in the key', () => {
+    it('refuses a key that holds a base URL, without echoing either value', () => {
         process.env.BLOCKFROST_API_URL = 'https://h.test';
-        expect(blockfrostRequestOptions('https://other.test/api/v0')).toEqual({
-            base: 'https://h.test/api/v0',
-            headers: { project_id: 'https://other.test/api/v0' },
-        });
+        const demeter = 'https://secretlabel.cardano-preprod.blockfrost-m1.dmtr.host/api/v0';
+        for (const key of [demeter, `  ${demeter}`]) {
+            let message = '';
+            try { blockfrostRequestOptions(key); } catch (e) { message = (e as Error).message; }
+            expect(message).toContain('BLOCKFROST_API_KEY');
+            expect(message).toContain('BLOCKFROST_API_URL');
+            expect(message).not.toContain('secretlabel');
+            expect(message).not.toContain('h.test');
+        }
     });
 });
 
@@ -119,6 +124,18 @@ describe('requests to a stub server', () => {
         process.env.BLOCKFROST_API_URL = `${origin}/api/v0`;
         await blockfrostGet(undefined, '/genesis');
         expect(seen).toEqual([{ path: '/api/v0/genesis', projectId: undefined }]);
+    });
+
+    it('a key holding a base URL is refused by blockfrostGet, the provider and the health probe, and nothing is sent', async () => {
+        process.env.BLOCKFROST_API_URL = origin;
+        const demeter = 'https://secretlabel.cardano-preprod.blockfrost-m1.dmtr.host/api/v0';
+        process.env.BLOCKFROST_API_KEY = demeter;
+        expect(() => blockfrostGet(demeter, '/genesis')).toThrow('BLOCKFROST_API_KEY');
+        expect(() => createBlockfrostProvider(demeter)).toThrow('BLOCKFROST_API_URL');
+        const probes = await getHealthProbes();
+        expect(probes.blockfrost).toMatchObject({ state: 'down', reason: 'provider_error' });
+        expect(JSON.stringify(probes)).not.toContain('secretlabel');
+        expect(seen).toEqual([]);
     });
 
     it('the Mesh provider built by this repo sends the header on its calls', async () => {
