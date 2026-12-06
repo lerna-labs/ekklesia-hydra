@@ -1,4 +1,5 @@
 import {inspect} from 'node:util';
+import {BlockfrostProvider} from '@meshsdk/core';
 
 /**
  * A BLOCKFROST_API_KEY value that starts with http:// or https:// is the full
@@ -9,8 +10,34 @@ export function isBlockfrostBaseUrl(key: string): boolean {
     return /^https?:\/\//i.test(key);
 }
 
-/** Base URL and request headers for a raw Blockfrost call made with `key`. */
-export function blockfrostRequestOptions(key: string): { base: string; headers: Record<string, string> } {
+/** True when BLOCKFROST_API_KEY or BLOCKFROST_API_URL is set. */
+export function hasBlockfrostConfig(): boolean {
+    return Boolean(process.env.BLOCKFROST_API_KEY || process.env.BLOCKFROST_API_URL);
+}
+
+/** Message for a handler or guard that finds neither variable set. */
+export const BLOCKFROST_CONFIG_MISSING = 'Missing required environment variable: BLOCKFROST_API_KEY or BLOCKFROST_API_URL';
+
+/** BLOCKFROST_API_URL normalised to end in exactly /api/v0, or undefined when unset. */
+export function blockfrostApiUrl(): string | undefined {
+    const url = process.env.BLOCKFROST_API_URL?.trim();
+    if (!url) return undefined;
+    return `${url.replace(/\/+$/, '').replace(/\/api\/v0$/i, '').replace(/\/+$/, '')}/api/v0`;
+}
+
+/**
+ * Base URL and request headers for a raw Blockfrost call. BLOCKFROST_API_URL,
+ * when set, is the base and carries `key` as project_id when there is one.
+ * Otherwise `key` is a project id or, starting with http(s)://, a base URL.
+ */
+export function blockfrostRequestOptions(
+    key: string | undefined,
+    apiUrl: string | undefined = blockfrostApiUrl(),
+): { base: string; headers: Record<string, string> } {
+    if (apiUrl) {
+        return {base: apiUrl, headers: key ? {project_id: key} : {}};
+    }
+    if (!key) throw new Error(BLOCKFROST_CONFIG_MISSING);
     if (isBlockfrostBaseUrl(key)) {
         return {base: key.replace(/\/+$/, ''), headers: {}};
     }
@@ -23,32 +50,58 @@ export function blockfrostRequestOptions(key: string): { base: string; headers: 
 }
 
 /** Raw GET against the configured Blockfrost API. `path` starts with a slash. */
-export function blockfrostGet(key: string, path: string): Promise<Response> {
+export function blockfrostGet(key: string | undefined, path: string): Promise<Response> {
     const {base, headers} = blockfrostRequestOptions(key);
     return fetch(`${base}${path}`, {headers});
 }
 
-/** The parts of the configured value that must never reach a log or a response. */
-function secretsOf(key: string): string[] {
-    const secrets = [key, key.replace(/\/+$/, '')];
-    if (isBlockfrostBaseUrl(key)) {
-        try {
-            const url = new URL(key);
-            secrets.push(url.hostname, url.username, url.password, ...url.searchParams.values());
-            const path = url.pathname.replace(/\/+$/, '');
-            if (path) secrets.push(path);
-        } catch {
-            // an unparseable value is already covered by the whole-value entries
+/**
+ * Mesh provider for the configured Blockfrost API. Mesh's BlockfrostProvider
+ * takes one string and, given a URL, sends no headers, so with
+ * BLOCKFROST_API_URL the key is added to its HTTP client afterwards. The
+ * `_axiosInstance` field is private in @meshsdk/provider 1.9.0-beta.101 (the
+ * version @meshsdk/core 1.9.1 pins); re-check it when Mesh is bumped.
+ */
+export function createBlockfrostProvider(key: string | undefined): BlockfrostProvider {
+    const apiUrl = blockfrostApiUrl();
+    if (!apiUrl) return new BlockfrostProvider(key as string);
+    const provider = new BlockfrostProvider(apiUrl);
+    if (key) {
+        (provider as unknown as { _axiosInstance: { defaults: { headers: { common: Record<string, string> } } } })
+            ._axiosInstance.defaults.headers.common['project_id'] = key;
+    }
+    return provider;
+}
+
+/** The parts of a configured value that must never reach a log or a response. */
+function secretsOf(...values: Array<string | undefined>): string[] {
+    const secrets: string[] = [];
+    for (const value of values) {
+        if (!value) continue;
+        secrets.push(value, value.replace(/\/+$/, ''));
+        if (isBlockfrostBaseUrl(value)) {
+            try {
+                const url = new URL(value);
+                secrets.push(url.hostname, url.username, url.password, ...url.searchParams.values());
+                const path = url.pathname.replace(/\/+$/, '');
+                if (path) secrets.push(path);
+            } catch {
+                // an unparseable value is already covered by the whole-value entries
+            }
         }
     }
     return secrets.filter((s) => s.length > 0).sort((a, b) => b.length - a.length);
 }
 
-/** Replace every occurrence of the configured key, or of the parts of a base URL, in `text`. */
-export function redactBlockfrost(text: string, key: string | undefined = process.env.BLOCKFROST_API_KEY): string {
-    if (!key) return text;
+/** Replace every occurrence of the configured key and URL, or of the parts of a base URL, in `text`. */
+export function redactBlockfrost(
+    text: string,
+    key: string | undefined = process.env.BLOCKFROST_API_KEY,
+    apiUrl: string | undefined = process.env.BLOCKFROST_API_URL,
+): string {
+    if (!key && !apiUrl) return text;
     // Case-insensitive: a hostname is lower-cased by the URL parser and by resolver errors.
-    return secretsOf(key).reduce(
+    return secretsOf(key, apiUrl).reduce(
         (out, secret) => out.replace(new RegExp(secret.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), '[redacted]'),
         text,
     );

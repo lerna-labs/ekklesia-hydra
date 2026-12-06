@@ -10,7 +10,7 @@ import { validateBallotDefinition } from '../ballot-validation.js';
 import { buildPrimeSnapshotTx, hydraValueToAmounts, type Amount } from '../tx-builder.js';
 import { adminActionLimiter } from '../rate-limit.js';
 import { countVoterTokens, getHealthProbes, getRegisteredVoters } from '../health-detail.js';
-import { redactedLog, redactedMessage, redactedText } from '../blockfrost.js';
+import { BLOCKFROST_CONFIG_MISSING, hasBlockfrostConfig, redactedLog, redactedMessage, redactedText } from '../blockfrost.js';
 
 const router = Router();
 
@@ -491,15 +491,15 @@ router.post('/start', adminActionLimiter, async (req, res) => {
 
     // Wrangler's constructor throws synchronously if HYDRA_API_URL is unset,
     // but it reads BLOCKFROST_API_KEY lazily on first layer 1 use, so the key
-    // is checked explicitly here. Both checks run after the request-shape
+    // or BLOCKFROST_API_URL is checked explicitly here. Both checks run after the request-shape
     // guards above (so a bad request against a misconfigured instance still
     // reports on its own merits) and before the head-OPEN guard below (so a
     // misconfiguration is named whatever the head state). The construction
     // sits in a try/catch because an async handler in Express 4 does not turn
     // a synchronous throw into a response on its own: the request would
     // otherwise hang until the client times out.
-    if (!process.env.BLOCKFROST_API_KEY) {
-        return error(res, 'CLIENT_INIT_FAILED', 'Missing required environment variable: BLOCKFROST_API_KEY', 503);
+    if (!hasBlockfrostConfig()) {
+        return error(res, 'CLIENT_INIT_FAILED', BLOCKFROST_CONFIG_MISSING, 503);
     }
     let wrangler: Wrangler;
     try {

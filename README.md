@@ -61,7 +61,18 @@ Blockfrost-compatible API, selected by `BLOCKFROST_API_KEY`:
   is the first host label, for example
   `https://<api key>.cardano-preprod.blockfrost-m1.dmtr.host/api/v0`.
 
-Because the value can carry a credential, it is redacted from the error
+`BLOCKFROST_API_URL` is an optional base URL for a Blockfrost-compatible API
+that wants the key in the `project_id` header, as Blockfrost does (Iagon
+Insight, `https://preprod.insight.iagon.com/api/v0`, is one). When it is set,
+the express API's own layer 1 calls (the raw requests, the health probe and
+the Mesh providers it builds) go to it and send `project_id:
+<BLOCKFROST_API_KEY>` when `BLOCKFROST_API_KEY` is set. The URL is accepted
+with or without a trailing `/api/v0`. A URL with no key is allowed. `POST /start` and the L1 ballot handlers need
+`BLOCKFROST_API_URL`, `BLOCKFROST_API_KEY` or both, and name both variables
+when neither is set. `getAdmin` and `Wrangler` come from
+`@lerna-labs/hydra-sdk` and build their own providers.
+
+Because the values can carry a credential, they are redacted from the error
 responses and log lines of the handlers that reach the provider:
 `/prepare`, `/prepare/cancel`, `/prepare/update`, `/prepare/handoff`,
 `/sweep` and `/start`, including the deposit error that `/start` leaves in

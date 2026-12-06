@@ -7,6 +7,7 @@
  * list of reasons.
  */
 
+import { blockfrostApiUrl } from './blockfrost.js';
 import { IPFS_API_URL, TRP_URL } from './helpers.js';
 import { BALLOT_DEFINITION_PREFIX, BALLOT_INSTANCE_PREFIX } from './types.js';
 
@@ -133,15 +134,19 @@ export function __setBlockfrostBaseForTests(base: string): void {
 
 async function probeBlockfrost(): Promise<ProbeResult> {
     const key = process.env.BLOCKFROST_API_KEY;
-    if (!key) return { state: 'not_configured', reason: 'not_configured', checkedAt: new Date().toISOString() };
+    const apiUrl = blockfrostApiUrl();
+    if (!key && !apiUrl) return { state: 'not_configured', reason: 'not_configured', checkedAt: new Date().toISOString() };
     // Resolved as Mesh's BlockfrostProvider does: a value starting with http or /
     // is the base URL itself (no project_id header); anything else is a project
     // id whose first seven characters name the network.
-    const isBase = key.startsWith('http') || key.startsWith('/');
-    const base = isBase
-        ? key.replace(/\/+$/, '')
-        : blockfrostBaseOverride ?? `https://cardano-${key.slice(0, 7)}.blockfrost.io/api/v0`;
-    const res = await request(`${base}/blocks/latest`, { method: 'GET', headers: isBase ? {} : { project_id: key } });
+    // BLOCKFROST_API_URL, when set, is the base and carries the key as project_id.
+    const isBase = !apiUrl && (key!.startsWith('http') || key!.startsWith('/'));
+    const base = apiUrl
+        ?? (isBase
+            ? key!.replace(/\/+$/, '')
+            : blockfrostBaseOverride ?? `https://cardano-${key!.slice(0, 7)}.blockfrost.io/api/v0`);
+    const headers: Record<string, string> = apiUrl ? (key ? { project_id: key } : {}) : isBase ? {} : { project_id: key! };
+    const res = await request(`${base}/blocks/latest`, { method: 'GET', headers });
     if ('reason' in res) return down(res.reason);
     return res.status >= 200 && res.status < 300 ? ok() : down(statusReason(res.status));
 }

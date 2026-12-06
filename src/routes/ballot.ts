@@ -1,5 +1,5 @@
 import {Router} from 'express';
-import {BlockfrostProvider, MeshTxBuilder, MeshWallet} from '@meshsdk/core';
+import {MeshTxBuilder, MeshWallet} from '@meshsdk/core';
 import {createNativeScript, getAdmin} from '@lerna-labs/hydra-sdk';
 import type {FileLeaf} from '@lerna-labs/hydra-proof';
 import {blake2b256, bytesToHex, computePackage} from '@lerna-labs/hydra-proof';
@@ -10,7 +10,7 @@ import {toBallotSurveyDetails} from '../cip179.js';
 import type {BallotDefinition} from '../types.js';
 import {BALLOT_DEFINITION_PREFIX, BALLOT_INSTANCE_PREFIX, buildAssetName} from '../types.js';
 import {validateBallotDefinition} from '../ballot-validation.js';
-import {blockfrostGet, redactedLog, redactedMessage} from '../blockfrost.js';
+import {BLOCKFROST_CONFIG_MISSING, blockfrostGet, createBlockfrostProvider, hasBlockfrostConfig, redactedLog, redactedMessage} from '../blockfrost.js';
 
 const router = Router();
 
@@ -36,7 +36,7 @@ export function isValidTxHash(value: unknown): value is string {
  * Post-Shelley slot length is 1 second on all networks, but we read it
  * from genesis to be safe.
  */
-async function timestampToSlot(isoTimestamp: string, blockfrostKey: string): Promise<number> {
+async function timestampToSlot(isoTimestamp: string, blockfrostKey: string | undefined): Promise<number> {
     const genesisRes = await blockfrostGet(blockfrostKey, '/genesis');
 
     if (!genesisRes.ok) {
@@ -110,10 +110,10 @@ router.post('/prepare', async (req, res) => {
     try {
         // --- 1. Initialize wallet with L1 fetcher and timelocked native script ---
         const blockfrostKey = process.env.BLOCKFROST_API_KEY;
-        if (!blockfrostKey) {
-            return error(res, 'CLIENT_INIT_FAILED', 'Missing required environment variable: BLOCKFROST_API_KEY', 503);
+        if (!hasBlockfrostConfig()) {
+            return error(res, 'CLIENT_INIT_FAILED', BLOCKFROST_CONFIG_MISSING, 503);
         }
-        const blockfrost = new BlockfrostProvider(blockfrostKey);
+        const blockfrost = createBlockfrostProvider(blockfrostKey);
         const admin_wallet: MeshWallet = await getAdmin(blockfrostKey);
         const admin_address = admin_wallet.addresses.enterpriseAddressBech32 as string;
 
@@ -300,7 +300,7 @@ router.post('/prepare', async (req, res) => {
  * Fetch the current Cardano tip slot from Blockfrost.
  * Used by the modification guardrail to enforce the timelock buffer.
  */
-async function getCurrentSlot(blockfrostKey: string): Promise<number> {
+async function getCurrentSlot(blockfrostKey: string | undefined): Promise<number> {
     const res = await blockfrostGet(blockfrostKey, '/blocks/latest');
     if (!res.ok) {
         throw new Error(`Blockfrost /blocks/latest failed: ${res.status}`);
@@ -339,10 +339,10 @@ router.post('/prepare/cancel', async (req, res) => {
 
     try {
         const blockfrostKey = process.env.BLOCKFROST_API_KEY;
-        if (!blockfrostKey) {
-            return error(res, 'CLIENT_INIT_FAILED', 'Missing required environment variable: BLOCKFROST_API_KEY', 503);
+        if (!hasBlockfrostConfig()) {
+            return error(res, 'CLIENT_INIT_FAILED', BLOCKFROST_CONFIG_MISSING, 503);
         }
-        const blockfrost = new BlockfrostProvider(blockfrostKey);
+        const blockfrost = createBlockfrostProvider(blockfrostKey);
         const admin_wallet: MeshWallet = await getAdmin(blockfrostKey);
         const admin_address = admin_wallet.addresses.enterpriseAddressBech32 as string;
 
@@ -458,10 +458,10 @@ router.post('/prepare/update', async (req, res) => {
 
     try {
         const blockfrostKey = process.env.BLOCKFROST_API_KEY;
-        if (!blockfrostKey) {
-            return error(res, 'CLIENT_INIT_FAILED', 'Missing required environment variable: BLOCKFROST_API_KEY', 503);
+        if (!hasBlockfrostConfig()) {
+            return error(res, 'CLIENT_INIT_FAILED', BLOCKFROST_CONFIG_MISSING, 503);
         }
-        const blockfrost = new BlockfrostProvider(blockfrostKey);
+        const blockfrost = createBlockfrostProvider(blockfrostKey);
         const admin_wallet: MeshWallet = await getAdmin(blockfrostKey);
         const admin_address = admin_wallet.addresses.enterpriseAddressBech32 as string;
 
@@ -656,10 +656,10 @@ router.post('/prepare/handoff', async (req, res) => {
 
     try {
         const blockfrostKey = process.env.BLOCKFROST_API_KEY;
-        if (!blockfrostKey) {
-            return error(res, 'CLIENT_INIT_FAILED', 'Missing required environment variable: BLOCKFROST_API_KEY', 503);
+        if (!hasBlockfrostConfig()) {
+            return error(res, 'CLIENT_INIT_FAILED', BLOCKFROST_CONFIG_MISSING, 503);
         }
-        const blockfrost = new BlockfrostProvider(blockfrostKey);
+        const blockfrost = createBlockfrostProvider(blockfrostKey);
         const admin_wallet: MeshWallet = await getAdmin(blockfrostKey);
         const admin_address = admin_wallet.addresses.enterpriseAddressBech32 as string;
 
@@ -739,10 +739,10 @@ router.post('/sweep', async (req, res) => {
 
     try {
         const blockfrostKey = process.env.BLOCKFROST_API_KEY;
-        if (!blockfrostKey) {
-            return error(res, 'CLIENT_INIT_FAILED', 'Missing required environment variable: BLOCKFROST_API_KEY', 503);
+        if (!hasBlockfrostConfig()) {
+            return error(res, 'CLIENT_INIT_FAILED', BLOCKFROST_CONFIG_MISSING, 503);
         }
-        const blockfrost = new BlockfrostProvider(blockfrostKey);
+        const blockfrost = createBlockfrostProvider(blockfrostKey);
         const admin_wallet: MeshWallet = await getAdmin(blockfrostKey);
         const admin_address = admin_wallet.addresses.enterpriseAddressBech32 as string;
 
