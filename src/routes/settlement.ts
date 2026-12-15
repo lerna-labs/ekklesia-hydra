@@ -1040,7 +1040,7 @@ router.post('/count', async (req, res) => {
  * POST /settle/burn
  *
  * Burn all voter tokens in the head. Non-blocking per-token — in direct mode
- * burns are batched concurrently. Returns burn results immediately.
+ * burns are batched concurrently. Returns once the burns are applied.
  *
  * Call this repeatedly until `remaining === 0` before calling /settle/finalize.
  *
@@ -1119,12 +1119,17 @@ router.post('/settle/burn', adminActionLimiter, async (_req, res) => {
                 userId: Buffer.from(voter.tokenName, 'hex'),
             });
             const signedTx = await admin_wallet.signTx(unsignedTx);
-            return enqueueAndWait({
-                id: `burn:${voter.tokenName}`,
+            const burnId = `burn:${voter.tokenName}`;
+            const accepted = await enqueueAndWait({
+                id: burnId,
                 type: 'count_vote',
                 unsignedCborHex: unsignedTx,
                 signedCborHex: signedTx,
             });
+            // Wait for the burn to be in a confirmed snapshot, so the head
+            // query below no longer counts it and the queue is drained.
+            await txQueue.waitForApplied(burnId);
+            return accepted;
         });
 
         let burned = 0;
@@ -1562,12 +1567,17 @@ router.post('/settle', adminActionLimiter, async (req, res) => {
                 userId: Buffer.from(voter.tokenName, 'hex'),
             });
             const signedTx = await admin_wallet.signTx(unsignedTx);
-            return enqueueAndWait({
-                id: `burn:${voter.tokenName}`,
+            const burnId = `burn:${voter.tokenName}`;
+            const accepted = await enqueueAndWait({
+                id: burnId,
                 type: 'count_vote',
                 unsignedCborHex: unsignedTx,
                 signedCborHex: signedTx,
             });
+            // Wait for the burn to be in a confirmed snapshot, so the head
+            // query below no longer counts it and the queue is drained.
+            await txQueue.waitForApplied(burnId);
+            return accepted;
         });
 
         let burned = 0;
