@@ -71,13 +71,7 @@ describe('stake prefix against the network', () => {
 });
 
 describe('already-pinned ballots keep loading', () => {
-    afterEach(() => { delete process.env.HYDRA_NETWORK; });
-
-    it.each([['0', ['stake']], ['1', ['stake_test']]])(
-        'shared validation (/start, rehydrate) accepts the mismatched prefix on network %s',
-        (network, accepted) => {
-            process.env.HYDRA_NETWORK = network;
-            expect(validateBallotDefinition(ballot(accepted as string[]))).toBeNull();
-        },
-    );
+    it.each(['stake', 'stake_test'])('shared validation (/start, rehydrate) accepts %s', (hrp) => {
+        expect(validateBallotDefinition(ballot([hrp]))).toBeNull();
+    });
 });

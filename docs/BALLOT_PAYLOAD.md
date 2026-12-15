@@ -49,7 +49,7 @@ provide the fields listed under **Ekklesia extension** below.
 
 ```json
 "ekklesia": {
-"votingAuthority": "addr1...", "context": "hydra-head", "acceptedCredentials": ["drep", "pool", "stake_test"], "votingWindow": {
+"votingAuthority": "addr_test1...", "context": "hydra-head", "acceptedCredentials": ["drep", "pool", "stake_test"], "votingWindow": {
 "open": "2026-05-01T00:00:00Z", "close": "2026-05-08T00:00:00Z"
 }
 }

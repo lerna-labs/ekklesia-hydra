@@ -253,7 +253,7 @@ export function validateBallotDefinition(ballot: BallotDefinition): string | nul
     return null;
 }
 
-/** POST /prepare only: refuse a stake HRP that does not belong to the network (CIP-5). */
+/** POST /prepare and /prepare/update only: refuse a stake HRP that does not belong to the network (CIP-5). */
 export function validateCredentialPrefixForNetwork(ballot: BallotDefinition, network: number): string | null {
     const wrong = network === 1 ? 'stake_test' : 'stake';
     const right = network === 1 ? 'stake' : 'stake_test';
