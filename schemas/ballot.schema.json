@@ -55,7 +55,7 @@
         "description": { "type": "string" },
         "method": {
           "type": "string",
-          "enum": ["binary", "single-choice", "multi-choice", "range", "ranked", "weighted"]
+          "enum": ["binary", "single-choice", "multi-choice", "range", "ranked", "weighted", "yes-no-abstain"]
         },
         "options": {
           "type": "array",
@@ -73,6 +73,16 @@
           }
         },
         "rankCount": { "type": "integer", "minimum": 1 },
+        "threshold": {
+          "type": "object",
+          "required": ["numerator", "denominator"],
+          "additionalProperties": false,
+          "description": "Optional pass mark, the fraction numerator / denominator. Accepted on binary, single-choice and yes-no-abstain questions only. Hydra validates the format (integers, denominator >= 1, 0 <= numerator < denominator) and never evaluates it; consumers apply it to an option's share of those who took a side, Abstain excluded.",
+          "properties": {
+            "numerator": { "type": "integer", "minimum": 0 },
+            "denominator": { "type": "integer", "minimum": 1 }
+          }
+        },
         "budget": {
           "type": "integer",
           "minimum": 1,
@@ -89,8 +99,12 @@
           "then": { "required": ["options", "budget"] }
         },
         {
-          "if": { "properties": { "method": { "enum": ["binary", "single-choice", "multi-choice", "ranked"] } }, "required": ["method"] },
+          "if": { "properties": { "method": { "enum": ["binary", "single-choice", "multi-choice", "ranked", "yes-no-abstain"] } }, "required": ["method"] },
           "then": { "required": ["options"] }
+        },
+        {
+          "if": { "properties": { "method": { "enum": ["binary", "single-choice", "yes-no-abstain"] } }, "required": ["method"] },
+          "else": { "not": { "required": ["threshold"] } }
         }
       ]
     },

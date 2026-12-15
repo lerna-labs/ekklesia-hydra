@@ -105,6 +105,8 @@ export function toCip179MethodType(method: VoteMethod): string {
             return 'urn:ekklesia:poll-method:weighted-allocation:v1';
         case 'likert':
             return 'urn:ekklesia:poll-method:likert:v1';
+        case 'yes-no-abstain':
+            return 'urn:ekklesia:poll-method:yes-no-abstain:v1';
     }
 }
 
@@ -126,6 +128,8 @@ export function fromCip179MethodType(methodType: string): VoteMethod | undefined
             return 'weighted';
         case 'urn:ekklesia:poll-method:likert:v1':
             return 'likert';
+        case 'urn:ekklesia:poll-method:yes-no-abstain:v1':
+            return 'yes-no-abstain';
         default:
             return undefined;
     }
@@ -167,6 +171,9 @@ function questionToCip179(q: BallotQuestion): Cip179Question {
         case 'weighted':
             cip.methodSchemaUri = toCip179MethodType(q.method);
             if (q.budget !== undefined) cip.budget = q.budget;
+            break;
+        case 'yes-no-abstain':
+            cip.methodSchemaUri = toCip179MethodType(q.method);
             break;
         case 'likert':
             cip.methodSchemaUri = toCip179MethodType(q.method);
@@ -254,6 +261,10 @@ function selectionToCip179Answer(
         }
         case 'likert': {
             answer.customValue = { type: 'likert', ratings: raw };
+            break;
+        }
+        case 'yes-no-abstain': {
+            answer.customValue = { type: 'yes-no-abstain', answers: raw };
             break;
         }
         default:

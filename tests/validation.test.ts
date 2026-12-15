@@ -8,6 +8,8 @@
 
 import { describe, it, expect } from 'vitest';
 import { voterIdToTokenName, voterIdHrp } from '../src/helpers.js';
+import { validateSelections as realValidateSelections } from '../src/routes/voting.js';
+import type { BallotDefinition, VoteSelection } from '../src/types.js';
 
 // ---------------------------------------------------------------------------
 // voterIdToTokenName — bech32 decode + credential prefix
@@ -51,23 +53,9 @@ describe('voterIdHrp', () => {
 });
 
 // ---------------------------------------------------------------------------
-// validateSelections — vote content validation
-//
-// The route's `validateSelections` is module-scoped in src/routes/voting.ts
-// and not exported, so we replicate the logic here. This replica MUST stay
-// in sync with the source — changing one without the other is a bug.
+// validateSelections: vote content validation (the real implementation from
+// src/routes/voting.ts)
 // ---------------------------------------------------------------------------
-
-interface SelectionEntry {
-    option: number;
-    value: number;
-}
-
-interface VoteSelection {
-    questionId: string;
-    abstain?: true;
-    selection?: number[] | SelectionEntry[];
-}
 
 interface QuestionDef {
     questionId: string;
@@ -84,204 +72,8 @@ interface QuestionDef {
     contentHash?: string;
 }
 
-function asNumberArray(s: VoteSelection['selection']): number[] | null {
-    if (!Array.isArray(s) || s.length === 0) return null;
-    return s.every((x) => typeof x === 'number') ? (s as number[]) : null;
-}
-
-function asEntryArray(s: VoteSelection['selection']): SelectionEntry[] | null {
-    if (!Array.isArray(s) || s.length === 0) return null;
-    return s.every(
-        (x) =>
-            typeof x === 'object' &&
-            x !== null &&
-            typeof (x as SelectionEntry).option === 'number' &&
-            typeof (x as SelectionEntry).value === 'number',
-    )
-        ? (s as SelectionEntry[])
-        : null;
-}
-
-function isOnGrid(v: number, min: number, max: number, step: number): boolean {
-    if (!Number.isInteger(v)) return false;
-    if (v < min || v > max) return false;
-    return (v - min) % step === 0;
-}
-
 function validateSelections(votes: VoteSelection[], questions: QuestionDef[]): string | null {
-    const questionMap = new Map(questions.map((q) => [q.questionId, q]));
-
-    const seenQids = new Set<string>();
-    for (const sel of votes) {
-        if (seenQids.has(sel.questionId)) {
-            return `Duplicate questionId "${sel.questionId}" in votes[] — at most one entry per question per submission`;
-        }
-        seenQids.add(sel.questionId);
-    }
-
-    for (const sel of votes) {
-        const q = questionMap.get(sel.questionId);
-        if (!q) return `Unknown questionId: "${sel.questionId}"`;
-
-        const qid = sel.questionId;
-        const validValues = q.options ? new Set(q.options.map((o) => o.value)) : null;
-
-        if (sel.abstain === true) {
-            if (q.requireAnswer) {
-                return `"${qid}" requires an answer (question.requireAnswer is true) — abstain not permitted`;
-            }
-            if (sel.selection !== undefined) {
-                return `"${qid}" abstain is mutually exclusive with selection`;
-            }
-            continue;
-        }
-
-        if (sel.selection === undefined) {
-            return `"${qid}" requires either selection or abstain: true`;
-        }
-
-        switch (q.method) {
-            case 'binary':
-            case 'single-choice': {
-                const values = asNumberArray(sel.selection);
-                if (!values || values.length !== 1) {
-                    return `"${qid}" (${q.method}) requires exactly 1 selection (number[])`;
-                }
-                if (validValues && !validValues.has(values[0])) {
-                    return `Invalid option value ${values[0]} for "${qid}"`;
-                }
-                break;
-            }
-
-            case 'multi-choice': {
-                const values = asNumberArray(sel.selection);
-                if (!values) {
-                    return `"${qid}" (multi-choice) requires a non-empty number[] selection (use abstain:true to skip)`;
-                }
-                const min = Math.max(q.minSelections ?? 1, 1);
-                const max = q.maxSelections ?? (q.options?.length ?? 1);
-                if (values.length < min) {
-                    return `Too few selections for "${qid}": got ${values.length}, min ${min}`;
-                }
-                if (values.length > max) {
-                    return `Too many selections for "${qid}": got ${values.length}, max ${max}`;
-                }
-                if (new Set(values).size !== values.length) {
-                    return `Duplicate selections for "${qid}"`;
-                }
-                if (validValues) {
-                    for (const v of values) {
-                        if (!validValues.has(v)) return `Invalid option value ${v} for "${qid}"`;
-                    }
-                }
-                break;
-            }
-
-            case 'range': {
-                const values = asNumberArray(sel.selection);
-                if (!values || values.length !== 1) {
-                    return `"${qid}" (range) requires exactly 1 number value`;
-                }
-                if (!q.valueRange) {
-                    return `"${qid}" is range type but has no valueRange defined`;
-                }
-                const step = q.valueRange.step ?? 1;
-                const v = values[0];
-                if (!isOnGrid(v, q.valueRange.min, q.valueRange.max, step)) {
-                    return `Value ${v} is not on the grid [${q.valueRange.min}, ${q.valueRange.max}] step ${step} for "${qid}"`;
-                }
-                break;
-            }
-
-            case 'ranked': {
-                const ranking = asNumberArray(sel.selection);
-                if (!ranking) {
-                    return `"${qid}" (ranked) requires a non-empty number[] selection (preference order)`;
-                }
-                const expectedCount = q.rankCount ?? (q.options?.length ?? 0);
-                if (ranking.length !== expectedCount) {
-                    return `"${qid}" (ranked) requires exactly ${expectedCount} ranked entries, got ${ranking.length}`;
-                }
-                if (validValues) {
-                    for (const v of ranking) {
-                        if (!validValues.has(v)) {
-                            return `Invalid option value ${v} in ranking for "${qid}"`;
-                        }
-                    }
-                }
-                if (new Set(ranking).size !== ranking.length) {
-                    return `Duplicate entries in ranking for "${qid}"`;
-                }
-                break;
-            }
-
-            case 'weighted': {
-                const entries = asEntryArray(sel.selection);
-                if (!entries) {
-                    return `"${qid}" (weighted) requires a non-empty {option,value}[] selection`;
-                }
-                if (q.budget === undefined) {
-                    return `"${qid}" is weighted type but has no budget defined`;
-                }
-                if (validValues) {
-                    for (const e of entries) {
-                        if (!validValues.has(e.option)) {
-                            return `Invalid option value ${e.option} in weighted selection for "${qid}"`;
-                        }
-                    }
-                }
-                const optionSet = entries.map((e) => e.option);
-                if (new Set(optionSet).size !== optionSet.length) {
-                    return `Duplicate option entries in weighted selection for "${qid}"`;
-                }
-                for (const e of entries) {
-                    if (!Number.isInteger(e.value) || e.value < 0) {
-                        return `Weight must be a non-negative integer for "${qid}", got ${e.value}`;
-                    }
-                }
-                const total = entries.reduce((sum, e) => sum + e.value, 0);
-                if (total !== q.budget) {
-                    return `Weights sum to ${total} but budget is ${q.budget} for "${qid}"`;
-                }
-                break;
-            }
-
-            case 'likert': {
-                const entries = asEntryArray(sel.selection);
-                if (!entries) {
-                    return `"${qid}" (likert) requires a non-empty {option,value}[] selection`;
-                }
-                if (!q.ratingRange) {
-                    return `"${qid}" is likert type but has no ratingRange defined`;
-                }
-                const expectedCount = q.options ? q.options.length : 0;
-                if (entries.length !== expectedCount) {
-                    return `"${qid}" (likert) expects ${expectedCount} ratings, got ${entries.length}`;
-                }
-                const optionSet = entries.map((e) => e.option);
-                if (new Set(optionSet).size !== optionSet.length) {
-                    return `Duplicate option entries in ratings for "${qid}"`;
-                }
-                const step = q.ratingRange.step ?? 1;
-                if (validValues) {
-                    for (const e of entries) {
-                        if (!validValues.has(e.option)) {
-                            return `Invalid option value ${e.option} in ratings for "${qid}"`;
-                        }
-                        if (!isOnGrid(e.value, q.ratingRange.min, q.ratingRange.max, step)) {
-                            return `Rating ${e.value} is not on the grid [${q.ratingRange.min}, ${q.ratingRange.max}] step ${step} for "${qid}"`;
-                        }
-                    }
-                }
-                break;
-            }
-
-            default:
-                return `Unknown vote method for "${qid}"`;
-        }
-    }
-
-    return null;
+    return realValidateSelections(votes, { questions } as unknown as BallotDefinition);
 }
 
 // ---------------------------------------------------------------------------
