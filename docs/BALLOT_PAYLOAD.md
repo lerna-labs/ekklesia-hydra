@@ -109,6 +109,9 @@ Voter submits `selection: [<one value>]`. To skip a question, the voter submits
 `abstain: true` instead of `selection` (allowed unless the question sets
 `requireAnswer: true`).
 
+A `binary` or `single-choice` question may also carry a `threshold`, described
+under [`threshold`](#threshold).
+
 ### `multi-choice`
 
 Pick N of M.
@@ -269,6 +272,71 @@ where `option` is an option value and `value` is the rating given to it. There
 is exactly one entry per option, with no duplicate options, and each `value`
 is on the `ratingRange` grid.
 
+### `yes-no-abstain`
+
+Answer Yes, No or Abstain independently on each option. A non-empty `options`
+list is required, with the usual unique non-negative integer values. A
+`threshold` is optional.
+
+```json
+{
+  "questionId": "q7",
+  "question": "Approve each domain's budget?",
+  "method": "yes-no-abstain",
+  "options": [
+    {
+      "label": "Research",
+      "value": 1
+    },
+    {
+      "label": "Tooling",
+      "value": 2
+    }
+  ],
+  "threshold": {
+    "numerator": 1,
+    "denominator": 2
+  }
+}
+```
+
+Voter submits
+`selection: [{"option":1,"value":1},{"option":2,"value":0}]`, where `option`
+is an option value and `value` is the answer: `0` for No, `1` for Yes and `2`
+for Abstain. The voter may leave options out; an omitted option counts as
+neither Yes, No nor Abstain. A voter who wants to decline the whole question
+submits `abstain: true` instead of `selection`. On a question with
+`requireAnswer: true` both `abstain: true` and a `value` of `2` are refused.
+
+The tally reports, for each declared option, the number of Yes, No and
+explicit Abstain answers. A whole-question abstain is counted separately, in
+the question's abstain count, and in the backend-shaped `tallies` it appears as
+the `abstain` row. In that shape each option's row carries the Yes count, and
+the full per-option counts are in the `yesNoAbstain` extension.
+
+### `threshold`
+
+`binary`, `single-choice` and `yes-no-abstain` questions may carry an optional
+`threshold`, a fraction written as integers:
+
+```json
+{
+  "threshold": {
+    "numerator": 2,
+    "denominator": 3
+  }
+}
+```
+
+`denominator` must be at least 1 and `numerator` must satisfy
+`0 <= numerator < denominator`, so the fraction is below 1. The threshold is
+meant to be compared against an option's share of those who took a side,
+Abstain excluded, and passed when the share is strictly above the fraction.
+The middleware checks only that the field is well formed and never evaluates
+it; the tally carries raw counts and no verdict. The field is part of the
+question's committed content like any other. Any other method that carries a
+`threshold` is refused at `/prepare`.
+
 ---
 
 ## `roleWeighting`
@@ -381,6 +449,10 @@ The middleware runs `validateSelections()` against the cached ballot:
   non-negative integer; the values sum to `budget`.
 - `likert`: one `{option, value}` entry per option; no duplicate options; all
   options valid; each `value` an integer on the `ratingRange` grid.
+- `yes-no-abstain`: a non-empty list of `{option, value}` entries; each option
+  declared; no duplicate options; each `value` one of `0` (No), `1` (Yes) or
+  `2` (Abstain). Options may be left out. A `value` of `2` is refused on a
+  question with `requireAnswer: true`.
 - Each entry in `votes[]` carries either `selection` or `abstain: true`, never both;
   abstaining is refused on a question with `requireAnswer: true`.
 
