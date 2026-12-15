@@ -31,7 +31,7 @@
   "dependencies": {
     "@emurgo/cardano-message-signing-nodejs": "^1.1.0",
     "@emurgo/cardano-serialization-lib-nodejs": "^15.0.3",
-    "@lerna-labs/ekklesia-helpers": "^1.1.0",
+    "@lerna-labs/ekklesia-helpers": "^4.0.1",
     "@lerna-labs/hydra-proof": "^1.0.0-beta.1",
     "@lerna-labs/hydra-sdk": "^2.0.2",
     "@meshsdk/core": "^1.9.1",
@@ -55,7 +55,7 @@
     "undici": "^6.29.1",
     "nanoid": "^3.3.18",
     "postcss": "^8.5.28",
-    "mongoose": "^9.11.4",
+    "mongoose": "^9.12.2",
     "body-parser": "^1.20.9"
   },
   "engines": {

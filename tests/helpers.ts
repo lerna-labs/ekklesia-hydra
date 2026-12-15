@@ -11,6 +11,7 @@ import { promisify } from 'node:util';
 import { Agent, setGlobalDispatcher } from 'undici';
 import { blake2b256, bytesToHex } from '@lerna-labs/hydra-proof';
 import type { SignedVotePayload } from '../src/types.js';
+import { blockfrostRequestOptions } from '../src/blockfrost.js';
 
 // Raise test client connection limits to match middleware's capacity.
 // Without this, 500 concurrent fetch() calls from the test process
@@ -242,10 +243,7 @@ export async function api(method: string, path: string, body?: unknown, timeoutM
  */
 export async function waitForL1Confirmation(txHash: string, minDepth = 2, maxAttempts = 15) {
     if (!BLOCKFROST_KEY) throw new Error('E2E_BLOCKFROST_KEY is required');
-    const networkPrefix = BLOCKFROST_KEY.startsWith('mainnet') ? 'cardano-mainnet'
-        : BLOCKFROST_KEY.startsWith('preprod') ? 'cardano-preprod' : 'cardano-preview';
-    const bfBase = `https://${networkPrefix}.blockfrost.io/api/v0`;
-    const bfHeaders = { project_id: BLOCKFROST_KEY };
+    const { base: bfBase, headers: bfHeaders } = blockfrostRequestOptions(BLOCKFROST_KEY);
 
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
         const txRes = await fetch(`${bfBase}/txs/${txHash}`, { headers: bfHeaders });

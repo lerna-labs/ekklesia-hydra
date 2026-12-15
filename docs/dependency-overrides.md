@@ -49,10 +49,12 @@ to notice and re-pin by hand before it is covered. The caret range picks up
 
 ### `mongoose`
 
-`^9.11.4`. Fixes GHSA-gg4r-jv3p-qx3c, GHSA-8332-j7wj-wjw4, GHSA-6972-9mcm-vhwj
-and GHSA-wr5m-5jph-8m96, all with ceiling `>= 9.0.0, < 9.11.4`, pulled in
-transitively through `@lerna-labs/ekklesia-helpers`. The lockfile resolves
-`9.12.1`, the current release. The earlier floor of `^9.10.1` came from
+`^9.12.2`. Fixes GHSA-xfcm-rmv3-crmq and GHSA-25v4-hrwm-qj9f, both with ceiling
+`>= 9.0.0, < 9.12.2`, pulled in transitively through
+`@lerna-labs/ekklesia-helpers`. The lockfile resolves `9.13.2`, the current
+release. The floor of `^9.11.4` before it came from GHSA-gg4r-jv3p-qx3c,
+GHSA-8332-j7wj-wjw4, GHSA-6972-9mcm-vhwj and GHSA-wr5m-5jph-8m96, all with
+ceiling `>= 9.0.0, < 9.11.4`. The earlier floor of `^9.10.1` came from
 GHSA-664h-wqgq-64gw (prototype pollution in update casting), ceiling
 `< 9.7.2`; the override before that was pinned exactly at `9.7.2` and was
 converted to a caret range. A Dependabot pull request bumping the exact pin to

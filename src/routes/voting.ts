@@ -20,7 +20,7 @@ import {
     enqueueAndWait,
 } from '../helpers.js';
 import {getCachedBallot, getCachedBallotIdentity, getDepositStatus} from './lifecycle.js';
-import {HRP_TO_ROLE, PROTOCOL_VERSION, resolveRole} from '../types.js';
+import {HRP_TO_ROLE, PROTOCOL_VERSION, YES_NO_ABSTAIN, resolveRole} from '../types.js';
 import type {
     BallotDefinition,
     CoseWitness,
@@ -99,7 +99,7 @@ function checkVoterEligibility(credentialHrp: string, ballot: BallotDefinition):
  * Dispatches to method-specific validation based on question.method.
  * Returns an error message string on failure, or null on success.
  */
-function validateSelections(votes: VoteSelection[], ballot: BallotDefinition): string | null {
+export function validateSelections(votes: VoteSelection[], ballot: BallotDefinition): string | null {
     const questionMap = new Map(ballot.questions.map((q) => [q.questionId, q]));
 
     // A single /vote call may not contain two entries for the same
@@ -270,6 +270,33 @@ function validateSelections(votes: VoteSelection[], ballot: BallotDefinition): s
                         if (!isOnGrid(e.value, q.ratingRange.min, q.ratingRange.max, step)) {
                             return `Rating ${e.value} is not on the grid [${q.ratingRange.min}, ${q.ratingRange.max}] step ${step} for "${qid}"`;
                         }
+                    }
+                }
+                break;
+            }
+
+            case 'yes-no-abstain': {
+                const entries = asEntryArray(sel.selection);
+                if (!entries) {
+                    return `"${qid}" (yes-no-abstain) requires a non-empty {option,value}[] selection (use abstain:true to skip the question)`;
+                }
+                const optionSet = entries.map((e) => e.option);
+                if (new Set(optionSet).size !== optionSet.length) {
+                    return `Duplicate option entries in yes-no-abstain selection for "${qid}"`;
+                }
+                for (const e of entries) {
+                    if (!validValues || !validValues.has(e.option)) {
+                        return `Invalid option value ${e.option} in yes-no-abstain selection for "${qid}"`;
+                    }
+                    if (
+                        e.value !== YES_NO_ABSTAIN.NO &&
+                        e.value !== YES_NO_ABSTAIN.YES &&
+                        e.value !== YES_NO_ABSTAIN.ABSTAIN
+                    ) {
+                        return `Answer ${e.value} is not valid for "${qid}": use ${YES_NO_ABSTAIN.NO} (No), ${YES_NO_ABSTAIN.YES} (Yes) or ${YES_NO_ABSTAIN.ABSTAIN} (Abstain)`;
+                    }
+                    if (e.value === YES_NO_ABSTAIN.ABSTAIN && q.requireAnswer) {
+                        return `"${qid}" requires an answer (question.requireAnswer is true): Abstain on option ${e.option} not permitted`;
                     }
                 }
                 break;

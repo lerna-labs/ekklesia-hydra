@@ -18,7 +18,7 @@
  * Set environment variables before running:
  *   E2E_API_URL        — middleware base URL (e.g., http://10.0.0.5:3000)
  *   E2E_API_KEY        — x-api-key header value
- *   E2E_BLOCKFROST_KEY — Blockfrost project ID (required for L1 confirmation)
+ *   E2E_BLOCKFROST_KEY — Blockfrost project ID, or the base URL of a Blockfrost-compatible API (required for L1 confirmation)
  *   E2E_CLOSE_TOKEN    — close token (default: shutitdown)
  *   E2E_DUMP_ADDRESS   — address to sweep stale tokens to (optional)
  *
@@ -29,6 +29,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterEach } from 'vitest';
 import { execSync } from 'node:child_process';
 import { blake2b256, bytesToHex } from '@lerna-labs/hydra-proof';
 import type { SignedVotePayload } from '../src/types.js';
+import { blockfrostRequestOptions } from '../src/blockfrost.js';
 
 // ---------------------------------------------------------------------------
 // Config
@@ -137,10 +138,7 @@ async function snapshotHead(label: string) {
 /** Wait for a Blockfrost tx to reach the desired confirmation depth. */
 async function waitForL1Confirmation(txHash: string, minDepth = 2, maxAttempts = 15) {
     if (!BLOCKFROST_KEY) throw new Error('E2E_BLOCKFROST_KEY is required');
-    const networkPrefix = BLOCKFROST_KEY.startsWith('mainnet') ? 'cardano-mainnet'
-        : BLOCKFROST_KEY.startsWith('preprod') ? 'cardano-preprod' : 'cardano-preview';
-    const bfBase = `https://${networkPrefix}.blockfrost.io/api/v0`;
-    const bfHeaders = { project_id: BLOCKFROST_KEY };
+    const { base: bfBase, headers: bfHeaders } = blockfrostRequestOptions(BLOCKFROST_KEY);
 
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
         const txRes = await fetch(`${bfBase}/txs/${txHash}`, { headers: bfHeaders });

@@ -123,6 +123,7 @@ export interface BallotOption {
  * - ranked:        order options by preference — position in array = rank
  * - weighted:      distribute a point budget across options (weights must sum to budget)
  * - likert:        independently rate each option on a discrete integer scale (ratingRange)
+ * - yes-no-abstain: answer Yes, No or Abstain independently on each option
  */
 export type VoteMethod =
     | 'binary'
@@ -131,7 +132,26 @@ export type VoteMethod =
     | 'range'
     | 'ranked'
     | 'weighted'
-    | 'likert';
+    | 'likert'
+    | 'yes-no-abstain';
+
+/** Every vote method Hydra accepts. Questions naming any other method are refused. */
+export const KNOWN_VOTE_METHODS: readonly VoteMethod[] = [
+    'binary',
+    'single-choice',
+    'multi-choice',
+    'range',
+    'ranked',
+    'weighted',
+    'likert',
+    'yes-no-abstain',
+];
+
+/**
+ * Answer codes for a `yes-no-abstain` selection entry's `value`: 0 = No,
+ * 1 = Yes, 2 = Abstain on that option.
+ */
+export const YES_NO_ABSTAIN = { NO: 0, YES: 1, ABSTAIN: 2 } as const;
 
 /**
  * A ballot question. The `method` field determines how selections are
@@ -157,8 +177,8 @@ export interface BallotQuestion {
      */
     valueRange?: { min: number; max: number; step?: number };
     /**
-     * For ranked questions — how many options must be ranked.
-     * Defaults to options.length (must rank all).
+     * For ranked questions — how many options must be ranked. Required, and
+     * must be a positive integer no greater than options.length.
      */
     rankCount?: number;
     /**
@@ -173,6 +193,14 @@ export interface BallotQuestion {
      * be integers and `(max - min) % step === 0`.
      */
     ratingRange?: { min: number; max: number; step?: number };
+    /**
+     * Optional pass mark, as the fraction `numerator / denominator`, for
+     * `binary`, `single-choice` and `yes-no-abstain` questions. Both fields
+     * are integers with `denominator >= 1` and `0 <= numerator < denominator`.
+     * Hydra validates the format only and never evaluates it: consumers apply
+     * it to an option's share of those who took a side (Abstain excluded).
+     */
+    threshold?: { numerator: number; denominator: number };
     /**
      * If true, voters MUST submit a selection on this question — `abstain:
      * true` is rejected. Default is false, meaning abstention is allowed by
@@ -407,6 +435,21 @@ export interface LikertOptionTally {
 }
 
 /**
+ * Per-option aggregate for a yes-no-abstain question.
+ *
+ * Only raw counts of the answers given on this option. `abstain` is the
+ * explicit per-option Abstain answer; a whole-question abstain is never
+ * counted here (it is reported in `abstainedByRole`). Voters who skipped
+ * the option appear in none of the three counts.
+ */
+export interface YesNoAbstainOptionTally {
+    option: number;
+    yes: number;
+    no: number;
+    abstain: number;
+}
+
+/**
  * Method-shaped tally payload for a single role on a single question.
  * Discriminated on `method`; consumers narrow before reading method-specific
  * fields.
@@ -423,7 +466,8 @@ export type MethodTally =
     | { method: 'range'; distribution: DistributionEntry[] }
     | { method: 'ranked'; firstPreference: OptionCount[]; pairwise: PairwiseMatrix }
     | { method: 'weighted'; results: WeightedOptionTally[] }
-    | { method: 'likert'; results: LikertOptionTally[] };
+    | { method: 'likert'; results: LikertOptionTally[] }
+    | { method: 'yes-no-abstain'; results: YesNoAbstainOptionTally[] };
 
 /**
  * Tally for one question across all applicable roles.
@@ -469,6 +513,8 @@ export interface BackendGroupTally {
     ranked?: { firstPreference: OptionCount[]; pairwise: PairwiseMatrix };
     /** Likert-method extension. Present only when question method is `likert`. */
     likert?: { results: LikertOptionTally[] };
+    /** Yes-no-abstain extension. Present only when question method is `yes-no-abstain`. */
+    yesNoAbstain?: { results: YesNoAbstainOptionTally[] };
     /** Weighted-method extension. Present only when question method is `weighted`. */
     weighted?: { results: WeightedOptionTally[] };
 }
@@ -563,7 +609,8 @@ export interface VoterDatum {
 
 /**
  * A per-option scalar entry — the shape used by `weighted` (value = points
- * allocated) and `likert` (value = rating on the ratingRange grid).
+ * allocated), `likert` (value = rating on the ratingRange grid) and
+ * `yes-no-abstain` (value = answer code, see `YES_NO_ABSTAIN`).
  */
 export interface SelectionEntry {
     option: number;
@@ -583,6 +630,7 @@ export interface SelectionEntry {
  *   - ranked:                                number[] of option values in preference order (index 0 = 1st preference).
  *   - weighted:                              SelectionEntry[] — `value` is points allocated, must sum to budget.
  *   - likert:                                SelectionEntry[] — `value` is rating on the ratingRange grid, one entry per option.
+ *   - yes-no-abstain:                        SelectionEntry[]: `value` is 0 (No), 1 (Yes) or 2 (Abstain); options may be omitted.
  *
  * The validator and tally both switch on the question's method; the field
  * name is unified so consumers have a single place to read the answer.

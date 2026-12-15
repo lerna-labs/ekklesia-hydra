@@ -55,6 +55,14 @@ export const TRP_RESOLVE_CONCURRENCY = Math.max(
 /** How long `/start` waits for the head to reach Open after sending Init. */
 export const HEAD_OPEN_TIMEOUT_MS = parseInt(process.env.HEAD_OPEN_TIMEOUT_MS || '180000', 10);
 /**
+ * Slack added after the head's contestation deadline before the close wait
+ * gives up on FINAL. Covers hydra-node noticing the deadline late (chain-time
+ * lag behind the L1 provider) and the Fanout transaction landing.
+ */
+export const CLOSE_FINAL_BUFFER_MS = parseInt(process.env.CLOSE_FINAL_BUFFER_MS || '600000', 10);
+/** How long a Close sent from OPEN may take to produce HeadIsClosed. */
+const CLOSE_CONFIRM_TIMEOUT_MS = 300_000;
+/**
  * Fallback per-attempt wait for a deposit to reach CommitFinalized, used only
  * when the node's live `deposit-period` is not yet known. Normally the timeout
  * is derived dynamically as `deposit-period + DEPOSIT_FINALIZE_BUFFER_MS`.
@@ -554,15 +562,32 @@ export function checkBallotModifiable(args: ModifyCheckArgs): ModifyCheckResult 
 }
 
 /**
+ * Contestation deadline (epoch ms) from the most recent HeadIsClosed or
+ * HeadIsContested message in the monitor's event buffer, or null if none.
+ */
+function latestContestationDeadlineMs(): number | null {
+    const events = hydraMonitor.recentEvents;
+    for (let i = events.length - 1; i >= 0; i--) {
+        const m: any = events[i].message;
+        if (m?.tag === 'HeadIsClosed' || m?.tag === 'HeadIsContested') {
+            const t = Date.parse(m.contestationDeadline);
+            if (!Number.isNaN(t)) return t;
+        }
+    }
+    return null;
+}
+
+/**
  * Drive the shared HydraMonitor through the Close → FanoutPossible → Fanout
  * → Final lifecycle, starting from whatever the current status is.
  *
  * Idempotent: short-circuits on FINAL, picks up mid-sequence from CLOSED or
  * FANOUT_POSSIBLE. Safe to re-invoke after a transient error.
  *
- * Fails fast (instead of hanging 10 minutes on waitForStatus) when:
- *   - the head is in a non-closeable state (IDLE / UNKNOWN)
- *   - Hydra responds CommandFailed to the Close or Fanout command we send
+ * Throws at once when the head is in a non-closeable state (IDLE / UNKNOWN).
+ * A CommandFailed from Hydra for the Close or Fanout we send is recorded and
+ * thrown only when the head reaches FINAL. Otherwise the error is the timeout
+ * of whichever wait ran out (HeadIsClosed or FINAL).
  *
  * Replaces the per-route close ladder that used to live in /close,
  * /settle/close, and /settle's final step.
@@ -602,25 +627,14 @@ export async function driveHeadToFinal(label: string): Promise<void> {
     hydraMonitor.on('error:command', onCommandFailed);
 
     try {
-        if (currentStatus === 'FANOUT_POSSIBLE') {
-            hydraMonitor.ws.send({ tag: 'Fanout' });
-            await hydraMonitor.waitForStatus('FINAL', 600_000);
-            if (commandFailure) throw commandFailure;
-            return;
+        if (currentStatus === 'OPEN') {
+            const closed = hydraMonitor.waitForMessage('HeadIsClosed', CLOSE_CONFIRM_TIMEOUT_MS);
+            closed.catch(() => {});
+            hydraMonitor.ws.send({ tag: 'Close' });
+            await closed;
         }
 
-        if (currentStatus === 'CLOSED') {
-            await hydraMonitor.waitForStatus('FANOUT_POSSIBLE', 300_000);
-            if (commandFailure) throw commandFailure;
-            hydraMonitor.ws.send({ tag: 'Fanout' });
-            await hydraMonitor.waitForStatus('FINAL', 600_000);
-            if (commandFailure) throw commandFailure;
-            return;
-        }
-
-        // currentStatus === 'OPEN' — send Close and drive the full lifecycle.
-        hydraMonitor.ws.send({ tag: 'Close' });
-
+        // Keep the Fanout trigger armed for the whole wait to FINAL.
         const onStatus = (status: string) => {
             if (status === 'FANOUT_POSSIBLE') {
                 debug(`[${label}] Fanout possible, sending Fanout…`);
@@ -630,7 +644,10 @@ export async function driveHeadToFinal(label: string): Promise<void> {
         hydraMonitor.on('status', onStatus);
 
         try {
-            await hydraMonitor.waitForStatus('FINAL', 600_000);
+            if (hydraMonitor.headStatus === 'FANOUT_POSSIBLE') onStatus('FANOUT_POSSIBLE');
+            const deadlineMs = latestContestationDeadlineMs();
+            const waitMs = Math.max(deadlineMs ?? 0, Date.now()) + CLOSE_FINAL_BUFFER_MS - Date.now();
+            await hydraMonitor.waitForStatus('FINAL', waitMs);
         } finally {
             hydraMonitor.removeListener('status', onStatus);
         }

@@ -111,8 +111,11 @@ Body:    { "closeToken": "…" }
 Returns: { status: "FINAL", message? }
 ```
 
-Timeout: up to 10 minutes for `FINAL` (contestation periods on preview /
-preprod networks can run to several minutes).
+Timeout: from Open, up to 5 minutes for `HeadIsClosed` after Close is sent.
+From any starting state, the wait for `FINAL` then runs until the contestation
+deadline plus `CLOSE_FINAL_BUFFER_MS` (default 10 minutes). If no deadline is
+recorded or it has already passed, the buffer alone applies, counted from the
+call.
 
 ---
 
