@@ -71,11 +71,15 @@ afterEach(async () => {
 
 describe('POST /settle/burn', () => {
     it('reports remaining 0 once the burn is applied, not while it is only accepted', async () => {
-        // The snapshot confirming the burn removes the token and marks the entry applied.
-        setTimeout(() => {
+        // The snapshot confirming the burn removes the token and marks the entry applied,
+        // emitted from the route's own wait so it cannot fire before anything listens.
+        const realWait = txQueue.waitForApplied.bind(txQueue);
+        vi.spyOn(txQueue, 'waitForApplied').mockImplementation((id) => {
+            const applied = realWait(id);
             hoisted.headTokens.clear();
-            txQueue.emit('applied', { id: `burn:${TOKEN}`, txHash: `hash-burn:${TOKEN}` });
-        }, 50);
+            txQueue.emit('applied', { id, txHash: `hash-${id}` });
+            return applied;
+        });
 
         const body = await callBurn();
         expect(body.data).toMatchObject({ burned: 1, failed: 0, remaining: 0, total: 1 });
