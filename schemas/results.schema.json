@@ -92,8 +92,28 @@
         },
         "results": {
           "type": "array",
-          "items": { "$ref": "#/$defs/OptionTally" }
+          "items": {
+            "anyOf": [
+              { "$ref": "#/$defs/OptionTally" },
+              { "$ref": "#/$defs/YesNoAbstainOptionTally" }
+            ]
+          }
         }
+      }
+    },
+    "YesNoAbstainOptionTally": {
+      "type": "object",
+      "required": ["option", "yes", "no", "abstain"],
+      "additionalProperties": false,
+      "description": "Per-option tally of a yes-no-abstain question: raw counts of the Yes, No and explicit per-option Abstain answers. Voters who skipped the option count in none of them, and a whole-question abstain is not counted here.",
+      "properties": {
+        "option": {
+          "type": "integer",
+          "description": "Matches a `BallotOption.value` in the source ballot."
+        },
+        "yes": { "type": "integer", "minimum": 0 },
+        "no": { "type": "integer", "minimum": 0 },
+        "abstain": { "type": "integer", "minimum": 0 }
       }
     },
     "QuestionTally": {

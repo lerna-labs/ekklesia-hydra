@@ -5,7 +5,7 @@ import type { FileLeaf } from '@lerna-labs/hydra-proof';
 import { initialize, voterIdToTokenName, CLOSE_TOKEN, VERBOSE, IPFS_STAGING_DIR, ipfs, voteCache, success, error, debug, hydraMonitor, getHeadId, txQueue, enqueueAndWait, driveHeadToFinal, mapWithConcurrency, TRP_RESOLVE_CONCURRENCY } from '../helpers.js';
 import { hydraValueToAmounts } from '../tx-builder.js';
 import { getCachedBallot, getCachedBallotId, getCachedBallotIdentity, getCachedResultsAddress } from './lifecycle.js';
-import { BALLOT_INSTANCE_PREFIX, BALLOT_DEFINITION_PREFIX, resolveRole, PROTOCOL_VERSION } from '../types.js';
+import { BALLOT_INSTANCE_PREFIX, BALLOT_DEFINITION_PREFIX, resolveRole, PROTOCOL_VERSION, YES_NO_ABSTAIN } from '../types.js';
 import { canonicalBytes } from '@lerna-labs/ekklesia-helpers/json';
 import { adminActionLimiter, readActionLimiter } from '../rate-limit.js';
 import type {
@@ -28,6 +28,7 @@ import type {
     VoteMethod,
     VoteSelection,
     WeightedOptionTally,
+    YesNoAbstainOptionTally,
 } from '../types.js';
 
 const router = Router();
@@ -411,6 +412,45 @@ function tallyLikert(
     return { method: 'likert', results };
 }
 
+/**
+ * Tally yes-no-abstain: per-option raw counts of Yes, No and explicit
+ * per-option Abstain, zero-filled over the declared options and sorted by
+ * option value. A whole-question abstain never reaches this function (it is
+ * counted in `abstainedByRole`), and options a voter skipped count nowhere.
+ * Entries naming an undeclared option or an unknown code are ignored, and
+ * only the first entry per option within one ballot counts: /vote rejects
+ * duplicates, but evidence pinned out-of-band can reach the tally directly.
+ * The pass mark, if any, is the consumer's to apply.
+ */
+export function tallyYesNoAbstain(
+    answers: VoteSelection[],
+    options: BallotOption[] | undefined,
+): MethodTally {
+    const perOption = new Map<number, YesNoAbstainOptionTally>();
+    for (const o of options ?? []) {
+        perOption.set(o.value, { option: o.value, yes: 0, no: 0, abstain: 0 });
+    }
+
+    for (const a of answers) {
+        const entries = asEntryArray(a.selection);
+        if (!entries) continue;
+        const seen = new Set<number>();
+        for (const e of entries) {
+            const row = perOption.get(e.option);
+            if (!row || seen.has(e.option)) continue;
+            seen.add(e.option);
+            if (e.value === YES_NO_ABSTAIN.YES) row.yes += 1;
+            else if (e.value === YES_NO_ABSTAIN.NO) row.no += 1;
+            else if (e.value === YES_NO_ABSTAIN.ABSTAIN) row.abstain += 1;
+        }
+    }
+
+    return {
+        method: 'yes-no-abstain',
+        results: Array.from(perOption.values()).sort((a, b) => a.option - b.option),
+    };
+}
+
 /** Dispatch to the correct per-method tally. Abstain answers are filtered out by the caller. */
 function tallyForMethod(q: BallotQuestion, answers: VoteSelection[]): MethodTally {
     switch (q.method) {
@@ -426,6 +466,8 @@ function tallyForMethod(q: BallotQuestion, answers: VoteSelection[]): MethodTall
             return tallyWeighted(answers, q.options);
         case 'likert':
             return tallyLikert(answers, q.options, q.ratingRange);
+        case 'yes-no-abstain':
+            return tallyYesNoAbstain(answers, q.options);
     }
 }
 
@@ -442,7 +484,7 @@ function tallyForMethod(q: BallotQuestion, answers: VoteSelection[]): MethodTall
  *
  * Also returns `votersByRole` counts for the FullResults.
  */
-async function tallyVotes(
+export async function tallyVotes(
     ballot: BallotDefinition,
     voters: VoterRef[],
     evidenceDir: string,
@@ -575,14 +617,14 @@ function labelFor(options: BallotOption[] | undefined, value: number): string | 
 /**
  * Turn one role's `MethodTally` into the backend's per-group bucket — a
  * `results[]` row list plus the appropriate method-specific extension
- * field (`scale` / `ranked` / `likert` / `weighted`).
+ * field (`scale` / `ranked` / `likert` / `weighted` / `yesNoAbstain`).
  *
  * For methods where the per-option count is not the headline figure
  * (range, weighted), `results` is populated with the most useful
  * single-number summary so the backend's display path has something
  * to show without having to crack open the extension object.
  */
-function methodTallyToGroup(
+export function methodTallyToGroup(
     tally: MethodTally,
     options: BallotOption[] | undefined,
     abstainCount: number,
@@ -654,6 +696,20 @@ function methodTallyToGroup(
                 });
             }
             group.likert = { results: tally.results };
+            break;
+        }
+        case 'yes-no-abstain': {
+            // `count` carries the Yes count; the full per-option Yes / No /
+            // Abstain counts travel in the `yesNoAbstain` extension.
+            for (const r of tally.results) {
+                results.push({
+                    id: String(r.option),
+                    label: labelFor(options, r.option),
+                    count: r.yes,
+                    votingPower: 0,
+                });
+            }
+            group.yesNoAbstain = { results: tally.results };
             break;
         }
     }
