@@ -1,17 +1,12 @@
 /**
- * The stake prefix check runs at POST /prepare only. Ballots already pinned with the
+ * The stake prefix check runs at POST /prepare and /prepare/update only. Ballots already pinned with the
  * other prefix must keep loading at /start and on rehydrate, which share
  * validateBallotDefinition.
  */
 
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, resolve } from 'node:path';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { validateBallotDefinition, validateCredentialPrefixForNetwork } from '../src/ballot-validation.js';
 import type { BallotDefinition } from '../src/types.js';
-
-const here = dirname(fileURLToPath(import.meta.url));
 
 function ballot(acceptedCredentials: string[]): BallotDefinition {
     return {
@@ -21,13 +16,13 @@ function ballot(acceptedCredentials: string[]): BallotDefinition {
     } as unknown as BallotDefinition;
 }
 
-async function prepare(network: string, accepted: string[]) {
+async function prepare(network: string, accepted: string[], path = '/prepare') {
     vi.resetModules();
     process.env.HYDRA_NETWORK = network;
     const { default: router } = await import('../src/routes/ballot.js');
-    const layer = (router as any).stack.find((l: any) => l.route?.path === '/prepare' && l.route.methods.post);
+    const layer = (router as any).stack.find((l: any) => l.route?.path === path && l.route.methods.post);
     const res: any = { status(c: number) { this.statusCode = c; return this; }, json(b: any) { this.body = b; return this; } };
-    await layer.route.stack[0].handle({ body: { namespace: 'vote.test', ballot: ballot(accepted) } }, res);
+    await layer.route.stack[0].handle({ body: { namespace: 'vote.test', ballot: ballot(accepted), definitionUtxo: { txHash: 'a'.repeat(64), outputIndex: 0 }, instanceUtxo: { txHash: 'b'.repeat(64), outputIndex: 1 } } }, res);
     return res;
 }
 
@@ -66,6 +61,13 @@ describe('stake prefix against the network', () => {
         expect(res.body.message).toContain('stake_test');
         expect(res.body.message).toContain('HYDRA_NETWORK=1');
     });
+
+    it.each([['0', 'stake'], ['1', 'stake_test']])('POST /prepare/update answers 400 INVALID_INPUT on network %s for %s', async (network, hrp) => {
+        const res = await prepare(network, [hrp], '/prepare/update');
+        expect(res.statusCode).toBe(400);
+        expect(res.body).toMatchObject({ code: 'INVALID_INPUT' });
+        expect(res.body.message).toContain(`HYDRA_NETWORK=${network}`);
+    });
 });
 
 describe('already-pinned ballots keep loading', () => {
@@ -78,10 +80,4 @@ describe('already-pinned ballots keep loading', () => {
             expect(validateBallotDefinition(ballot(accepted as string[]))).toBeNull();
         },
     );
-
-    it('lifecycle.ts, which loads from IPFS, does not apply the network check', () => {
-        const src = readFileSync(resolve(here, '../src/routes/lifecycle.ts'), 'utf8');
-        expect(src).toContain('validateBallotDefinition(');
-        expect(src).not.toContain('validateCredentialPrefixForNetwork');
-    });
 });

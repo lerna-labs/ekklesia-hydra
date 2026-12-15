@@ -453,7 +453,7 @@ router.post('/prepare/update', async (req, res) => {
         return error(res, 'MISSING_FIELDS', 'Missing required fields: namespace, ballot, definitionUtxo, instanceUtxo', 400);
     }
 
-    const ballotError = validateBallotDefinition(ballot);
+    const ballotError = validateBallotDefinition(ballot) ?? validateCredentialPrefixForNetwork(ballot, HYDRA_NETWORK);
     if (ballotError) {
         return error(res, 'INVALID_INPUT', ballotError, 400);
     }
