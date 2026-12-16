@@ -252,3 +252,14 @@ export function validateBallotDefinition(ballot: BallotDefinition): string | nul
     }
     return null;
 }
+
+/** POST /prepare and /prepare/update only: refuse a stake HRP that does not belong to the network (CIP-5). */
+export function validateCredentialPrefixForNetwork(ballot: BallotDefinition, network: number): string | null {
+    const wrong = network === 1 ? 'stake_test' : 'stake';
+    const right = network === 1 ? 'stake' : 'stake_test';
+    const accepted = ballot.ekklesia?.acceptedCredentials;
+    if (Array.isArray(accepted) && accepted.includes(wrong)) {
+        return `ekklesia.acceptedCredentials lists "${wrong}", which is not a ${network === 1 ? 'mainnet' : 'testnet'} stake prefix (HYDRA_NETWORK=${network}); use "${right}"`;
+    }
+    return null;
+}
