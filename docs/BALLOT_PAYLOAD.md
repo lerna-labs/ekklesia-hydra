@@ -49,7 +49,7 @@ provide the fields listed under **Ekklesia extension** below.
 
 ```json
 "ekklesia": {
-"votingAuthority": "addr1...", "context": "hydra-head", "acceptedCredentials": ["drep", "pool", "stake"], "votingWindow": {
+"votingAuthority": "addr_test1...", "context": "hydra-head", "acceptedCredentials": ["drep", "pool", "stake_test"], "votingWindow": {
 "open": "2026-05-01T00:00:00Z", "close": "2026-05-08T00:00:00Z"
 }
 }
@@ -59,7 +59,7 @@ provide the fields listed under **Ekklesia extension** below.
 |-----------------------|-----------------|--------------------------------------------------------------------------------------------------------------------------|
 | `votingAuthority`     | string (bech32) | Admin address that mints ballot tokens. Should match the middleware's admin wallet.                                      |
 | `context`             | `"hydra-head"`  | Fixed value — voting happens inside a Hydra head.                                                                        |
-| `acceptedCredentials` | string[]        | Bech32 HRPs that may register as voters. Allowed: `drep`, `pool`, `stake`, `stake_test`. Any other value is rejected at `/prepare`. |
+| `acceptedCredentials` | string[]        | Bech32 HRPs that may register as voters. Allowed: `drep`, `pool`, `stake` (mainnet), `stake_test` (testnets). Any other value is rejected at `/prepare`, and so is the other network's stake prefix (`stake` when `HYDRA_NETWORK` is 0, `stake_test` when it is 1); `/prepare/update` applies the same rules. |
 | `votingWindow.open`   | ISO-8601 UTC    | **The timelock anchor.** Must be in the future when `/prepare` is called — the minting policy is locked at this slot.    |
 | `votingWindow.close`  | ISO-8601 UTC    | Informational; enforced by the middleware, not the script.                                                               |
 
