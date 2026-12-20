@@ -9,7 +9,7 @@ import {getCachedResultsAddress} from './lifecycle.js';
 import {toBallotSurveyDetails} from '../cip179.js';
 import type {BallotDefinition} from '../types.js';
 import {BALLOT_DEFINITION_PREFIX, BALLOT_INSTANCE_PREFIX, buildAssetName} from '../types.js';
-import {validateBallotDefinition} from '../ballot-validation.js';
+import {validateBallotDefinition, validateCredentialPrefixForNetwork} from '../ballot-validation.js';
 import {blockfrostConfigProblem, blockfrostGet, createBlockfrostProvider, redactedLog, redactedMessage} from '../blockfrost.js';
 
 const router = Router();
@@ -102,7 +102,7 @@ router.post('/prepare', async (req, res) => {
         return error(res, 'MISSING_FIELDS', 'Missing required fields: namespace, ballot', 400);
     }
 
-    const ballotError = validateBallotDefinition(ballot);
+    const ballotError = validateBallotDefinition(ballot) ?? validateCredentialPrefixForNetwork(ballot, HYDRA_NETWORK);
     if (ballotError) {
         return error(res, 'INVALID_INPUT', ballotError, 400);
     }
@@ -453,7 +453,7 @@ router.post('/prepare/update', async (req, res) => {
         return error(res, 'MISSING_FIELDS', 'Missing required fields: namespace, ballot, definitionUtxo, instanceUtxo', 400);
     }
 
-    const ballotError = validateBallotDefinition(ballot);
+    const ballotError = validateBallotDefinition(ballot) ?? validateCredentialPrefixForNetwork(ballot, HYDRA_NETWORK);
     if (ballotError) {
         return error(res, 'INVALID_INPUT', ballotError, 400);
     }
