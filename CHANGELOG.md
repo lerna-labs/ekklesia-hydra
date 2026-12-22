@@ -1,5 +1,14 @@
 # @lerna-labs/hydra-middleware
 
+## 1.3.1
+
+### Patch Changes
+
+- f32c3c2: First votes that arrive together from different voters are now processed in turn instead of failing on a spent input. Each first vote and each `POST /register` spends the same ballot token output, so a transaction built while another was in flight was refused with `All inputs are spent`. They are now built and submitted one at a time. A transaction the head never answers holds the others back for at most 10 seconds after it is submitted, and a request that waits longer than 20 seconds for its turn gets a 503 `HYDRA_UNREACHABLE` with nothing submitted. Updates from voters who have already voted still run in parallel. A repeated `POST /register` for a voter whose registration the head has accepted now returns 409.
+- 96ecfa3: Refresh the lockfile so vite resolves 8.3.7, the patched release for GHSA-p4f5-76q4-ffq7, and semver resolves 7.8.6, the patched release for GHSA-rfgr-cjwv-66j6. The lockfile previously resolved vite 8.3.5 and semver 7.8.4. The vite update also moves rolldown to 1.2.19, postcss to 8.5.35 and source-map-js to 1.3.0, which the new vite and postcss ranges require.
+- 9065c91: `POST /prepare` and `POST /prepare/update` now refuse a request with `cip179: true` with a 400 `INVALID_INPUT` saying CIP-179 metadata is not available. The flag attached an early-draft, text-keyed object as label 17 metadata, and any text over 64 bytes made the transaction unbuildable. A request with `cip179` absent or false is unchanged.
+- d64108f: Remove the `mongoose` entry from the `overrides` block in `package.json`. `@lerna-labs/ekklesia-helpers` `^4.0.1` declares `mongoose` as an optional peer dependency, so the lockfile has no `mongoose` entry and the override constrained nothing.
+
 ## 1.3.0
 
 ### Minor Changes
