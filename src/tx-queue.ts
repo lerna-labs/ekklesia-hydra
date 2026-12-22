@@ -28,6 +28,12 @@ export function isContending(type: TxType): boolean {
     return type === 'register' || type === 'vote-and-register' || type === 'finalize' || type === 'prime';
 }
 
+/**
+ * How long one contending entry may keep later ones waiting. Past this it is
+ * treated as stuck; the head's own ledger still decides which tx is valid.
+ */
+export const CONTENTION_HOLD_MS = 10_000;
+
 export interface TxQueueEntry {
     /** Unique ID — voterId:nonce for votes, tokenName for burns. */
     id: string;
@@ -336,10 +342,23 @@ export class TxQueue extends EventEmitter {
         return false;
     }
 
-    /** Check if any contending tx (register/vote-and-register/finalize) is in-flight. */
+    /** Check if a /register tx for this voter was accepted by the head. */
+    hasRegisterAccepted(voterId: string): boolean {
+        for (const entry of this.entries.values()) {
+            if (entry.voterId === voterId && entry.type === 'register' &&
+                (entry.state === 'ACCEPTED' || entry.state === 'CONFIRMED' || entry.state === 'APPLIED')) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Check if any contending tx younger than CONTENTION_HOLD_MS is in-flight. */
     hasContendingInFlight(): boolean {
+        const cutoff = Date.now() - CONTENTION_HOLD_MS;
         for (const entry of this.entries.values()) {
             if (isContending(entry.type) &&
+                entry.createdAt > cutoff &&
                 (entry.state === 'SUBMITTED' || entry.state === 'ACCEPTED')) {
                 return true;
             }

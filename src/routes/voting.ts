@@ -1,6 +1,8 @@
 import {Router} from 'express';
 import {createNativeScript, verifySignature} from '@lerna-labs/hydra-sdk';
 import {resolveNativeScriptHash} from '@meshsdk/core';
+import type {MeshWallet} from '@meshsdk/core';
+import {deserializeTx} from '@meshsdk/core-cst';
 import {blake2b256, bytesToHex} from '@lerna-labs/hydra-proof';
 import {canonicalBytes} from '@lerna-labs/ekklesia-helpers/json';
 import {verifyCoseSignature} from '../cose-verify.js';
@@ -18,7 +20,9 @@ import {
     extractScriptCredentialHash,
     debug,
     enqueueAndWait,
+    txQueue,
 } from '../helpers.js';
+import {CONTENTION_HOLD_MS} from '../tx-queue.js';
 import {getCachedBallot, getCachedBallotIdentity, getDepositStatus} from './lifecycle.js';
 import {HRP_TO_ROLE, PROTOCOL_VERSION, YES_NO_ABSTAIN, resolveRole} from '../types.js';
 import type {
@@ -712,6 +716,101 @@ async function withVoterLock<T>(voterId: string, fn: () => Promise<T>): Promise<
     }
 }
 
+// ---------------------------------------------------------------------------
+// Ballot-token lock. Every first vote and /register spends the one ballot-token
+// UTxO, so each must be resolved against the output of the one before it. The
+// TRP resolves against the last confirmed snapshot, so the lock is held until
+// the tx is APPLIED, not just accepted. Always taken inside the voter lock,
+// never the other way round. Every wait is bounded, so one stuck tx cannot
+// block later voters.
+// ---------------------------------------------------------------------------
+
+/** Longest wait for a turn; leaves room inside a 30s client timeout. */
+const BALLOT_TOKEN_WAIT_MS = 20_000;
+/** Longest a TRP resolve plus signing may take while holding the lock. */
+const BALLOT_TOKEN_RESOLVE_MS = 5_000;
+/** The TRP reads snapshots on its own connection and can trail ours briefly. */
+const TRP_LAG_RETRIES = 20;
+const TRP_LAG_DELAY_MS = 50;
+
+let ballotTokenTail: Promise<void> = Promise.resolve();
+/** Inputs (CBOR) of the last ballot-token tx known to be APPLIED. */
+let lastSpentInputs: string | null = null;
+
+/** A 503 for a tx that was never submitted, so the caller can safely retry. */
+function notSubmitted(message: string): Error {
+    return Object.assign(new Error(`${message} Nothing was submitted; try again.`), {
+        statusCode: 503,
+        code: 'HYDRA_UNREACHABLE' as const,
+    });
+}
+
+function withTimeout<T>(work: Promise<T>, ms: number, message: string): Promise<T> {
+    let timer: ReturnType<typeof setTimeout>;
+    const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(notSubmitted(message)), ms);
+    });
+    return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
+}
+
+/** Wait for a turn on the ballot token. Resolves with the release function. */
+async function acquireBallotToken(): Promise<() => void> {
+    const previous = ballotTokenTail;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    ballotTokenTail = previous.then(() => held);
+    try {
+        await withTimeout(previous, BALLOT_TOKEN_WAIT_MS, 'Too many first votes are waiting.');
+    } catch (err) {
+        release();
+        throw err;
+    }
+    return release;
+}
+
+/**
+ * Resolve, sign and submit a tx that spends the ballot token, one at a time.
+ * Returns once the head accepts it; the lock is released later, when it is
+ * APPLIED, fails, or CONTENTION_HOLD_MS passes.
+ */
+async function submitBallotTokenTx(args: {
+    id: string;
+    type: 'register' | 'vote-and-register';
+    voterId: string;
+    wallet: MeshWallet;
+    resolveTx: () => Promise<{ tx: string }>;
+}): Promise<{ txHash: string }> {
+    const { id, type, voterId, wallet, resolveTx } = args;
+
+    const build = async () => {
+        for (let attempt = 0; attempt <= TRP_LAG_RETRIES; attempt++) {
+            const { tx } = await resolveTx();
+            const inputs = deserializeTx(tx).body().inputs().toCbor();
+            if (inputs !== lastSpentInputs) {
+                return { unsignedCborHex: tx, signedCborHex: await wallet.signTx(tx), inputs };
+            }
+            await new Promise((resolve) => setTimeout(resolve, TRP_LAG_DELAY_MS));
+        }
+        throw notSubmitted('The transaction resolver is behind the head.');
+    };
+
+    const release = await acquireBallotToken();
+    let built: Awaited<ReturnType<typeof build>>;
+    try {
+        built = await withTimeout(build(), BALLOT_TOKEN_RESOLVE_MS, 'Timed out resolving the transaction.');
+    } catch (err) {
+        release();
+        throw err;
+    }
+
+    const { inputs, ...cbor } = built;
+    const accepted = enqueueAndWait({ id, type, voterId, ...cbor });
+    void txQueue.waitForApplied(id, CONTENTION_HOLD_MS)
+        .then(() => { lastSpentInputs = inputs; }, () => {})
+        .finally(release);
+    return accepted;
+}
+
 router.post('/register', async (req, res) => {
     const voterId = req.body.voterId;
 
@@ -776,26 +875,35 @@ router.post('/register', async (req, res) => {
 
         // TRP resolves the unsigned tx; admin signs locally; queue worker
         // dispatches via WebSocket and reports back via TxValid.
-        const { tx: unsignedTx } = await client!.registerVoterTx({
-            votingAuthority: admin_payment_address,
-            mintingScript: Buffer.from(TOKEN_SCRIPT as string, 'hex'),
-            tokenPolicy: Buffer.from(TOKEN_POLICY as string, 'hex'),
-            userId: Buffer.from(tokenName, 'hex'),
-            ballotPolicy: Buffer.from(ballotIdentity.ballotPolicy, 'hex'),
-            ballotToken: Buffer.from(ballotIdentity.ballotToken, 'hex'),
-        });
-        const signedTx = await admin_wallet.signTx(unsignedTx);
-
-        const { txHash } = await enqueueAndWait({
+        const { txHash } = await submitBallotTokenTx({
             id: `register:${tokenName}`,
             type: 'register',
-            unsignedCborHex: unsignedTx,
-            signedCborHex: signedTx,
             voterId,
+            wallet: admin_wallet,
+            resolveTx: async () => {
+                // Re-check: this voter may have registered while we waited for the lock.
+                if (voteCache.get(voterId) || txQueue.hasRegisterAccepted(voterId)) {
+                    throw Object.assign(
+                        new Error('Voter already registered. Use POST /vote to cast a vote.'),
+                        { statusCode: 409, code: 'CONFLICT' as const },
+                    );
+                }
+                return client.registerVoterTx({
+                    votingAuthority: admin_payment_address,
+                    mintingScript: Buffer.from(TOKEN_SCRIPT as string, 'hex'),
+                    tokenPolicy: Buffer.from(TOKEN_POLICY as string, 'hex'),
+                    userId: Buffer.from(tokenName, 'hex'),
+                    ballotPolicy: Buffer.from(ballotIdentity.ballotPolicy, 'hex'),
+                    ballotToken: Buffer.from(ballotIdentity.ballotToken, 'hex'),
+                });
+            },
         });
 
         return success(res, { txHash, tokenName });
     } catch (err: any) {
+        if (err.code && err.statusCode) {
+            return error(res, err.code, err.message, err.statusCode);
+        }
         return error(res, 'INTERNAL_ERROR', err.message || 'Failed to register voter', 400);
     }
 });
@@ -940,25 +1048,22 @@ router.post('/vote', async (req, res) => {
                     return error(res, 'CLIENT_INIT_FAILED', 'Ballot identity not cached. Was /start called?', 503);
                 }
 
-                const { tx: unsignedTx } = await client!.voteAndRegisterTx({
-                    votingAuthority: admin_payment_address,
-                    mintingScript: Buffer.from(TOKEN_SCRIPT as string, 'hex'),
-                    tokenPolicy: Buffer.from(TOKEN_POLICY as string, 'hex'),
-                    userId: Buffer.from(tokenName, 'hex'),
-                    merkleRoot: Buffer.from(merkleRoot, 'hex'),
-                    voteHash: Buffer.from(voteHash, 'hex'),
-                    ipfsCid: Buffer.from(ipfsCid),
-                    ballotPolicy: Buffer.from(ballotIdentity.ballotPolicy, 'hex'),
-                    ballotToken: Buffer.from(ballotIdentity.ballotToken, 'hex'),
-                });
-                const signedTx = await admin_wallet.signTx(unsignedTx);
-
-                const result = await enqueueAndWait({
+                const result = await submitBallotTokenTx({
                     id: `vote-and-register:${tokenName}:${nonce}`,
                     type: 'vote-and-register',
-                    unsignedCborHex: unsignedTx,
-                    signedCborHex: signedTx,
                     voterId,
+                    wallet: admin_wallet,
+                    resolveTx: () => client.voteAndRegisterTx({
+                        votingAuthority: admin_payment_address,
+                        mintingScript: Buffer.from(TOKEN_SCRIPT as string, 'hex'),
+                        tokenPolicy: Buffer.from(TOKEN_POLICY as string, 'hex'),
+                        userId: Buffer.from(tokenName, 'hex'),
+                        merkleRoot: Buffer.from(merkleRoot, 'hex'),
+                        voteHash: Buffer.from(voteHash, 'hex'),
+                        ipfsCid: Buffer.from(ipfsCid),
+                        ballotPolicy: Buffer.from(ballotIdentity.ballotPolicy, 'hex'),
+                        ballotToken: Buffer.from(ballotIdentity.ballotToken, 'hex'),
+                    }),
                 });
                 txHash = result.txHash;
             } else {
