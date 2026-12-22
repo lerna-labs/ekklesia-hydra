@@ -39,6 +39,6 @@ describe('POST /start does not hang when Wrangler construction fails', () => {
     });
 
     it('reports a named 5xx on failure instead of leaving the request unanswered', () => {
-        expect(startHandler).toMatch(/return error\(res, 'CLIENT_INIT_FAILED', err\?\.message \|\| .*, 503\)/);
+        expect(startHandler).toMatch(/return error\(res, 'CLIENT_INIT_FAILED', redactedMessage\(err\) \|\| .*, 503\)/);
     });
 });

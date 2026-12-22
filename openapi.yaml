@@ -1298,7 +1298,7 @@ components:
         description: { type: string }
         method:
           type: string
-          enum: [binary, single-choice, multi-choice, range, ranked, weighted, likert]
+          enum: [binary, single-choice, multi-choice, range, ranked, weighted, likert, yes-no-abstain]
         options:
           type: array
           items: { $ref: '#/components/schemas/BallotOption' }
@@ -1346,6 +1346,20 @@ components:
             min: { type: integer }
             max: { type: integer }
             step: { type: integer, default: 1 }
+        threshold:
+          type: object
+          description: |
+            Optional pass mark, the fraction `numerator / denominator`.
+            Accepted on `binary`, `single-choice` and `yes-no-abstain`
+            questions only; any other method is refused at `/prepare`.
+            Hydra validates the format and never evaluates it: consumers apply
+            it to an option's share of those who took a side, Abstain
+            excluded. `denominator` must be >= 1 and `0 <= numerator <
+            denominator`.
+          required: [numerator, denominator]
+          properties:
+            numerator: { type: integer, minimum: 0 }
+            denominator: { type: integer, minimum: 1 }
         requireAnswer:
           type: boolean
           default: false
@@ -1461,7 +1475,8 @@ components:
       type: object
       description: |
         A per-option scalar entry — used by `weighted` (value = points
-        allocated) and `likert` (value = rating on the ratingRange grid).
+        allocated), `likert` (value = rating on the ratingRange grid) and
+        `yes-no-abstain` (value = answer: 0 No, 1 Yes, 2 Abstain).
       required: [option, value]
       properties:
         option: { type: integer }
@@ -1483,6 +1498,7 @@ components:
           - ranked:                    number[] of option values in preference order (length === rankCount)
           - weighted:                  SelectionEntry[] — `value` is points allocated, must sum to budget
           - likert:                    SelectionEntry[] — one entry per option, `value` is rating on the ratingRange grid
+          - yes-no-abstain:            SelectionEntry[], non-empty, at most one entry per declared option, `value` is 0 (No), 1 (Yes) or 2 (Abstain); options may be omitted. Value 2 is refused when the question has `requireAnswer: true`
 
         At most one entry per `questionId` is permitted in a single submission;
         duplicates return `400 INVALID_VOTE`.
@@ -1784,6 +1800,26 @@ components:
                     type: object
                     description: 'Histogram keyed by rating value (`{ rating: count }`), zero-filled across `ratingRange`.'
                     additionalProperties: { type: integer }
+        yesNoAbstain:
+          type: object
+          description: |
+            Yes-no-abstain method extension: per-option raw counts of Yes,
+            No and explicit per-option Abstain answers, zero-filled over the
+            declared options. A whole-question abstain is counted in the
+            `abstain` row of `results`, not here. No verdict is emitted: any
+            `threshold` is applied by the consumer.
+          required: [results]
+          properties:
+            results:
+              type: array
+              items:
+                type: object
+                required: [option, yes, no, abstain]
+                properties:
+                  option: { type: integer }
+                  yes: { type: integer }
+                  no: { type: integer }
+                  abstain: { type: integer }
         weighted:
           type: object
           description: |
@@ -1846,7 +1882,7 @@ components:
                     Per-question tally, keyed by `questionId`. The Ekklesia backend
                     persists each entry's `results` and `resultsByGroup` directly onto
                     the `Result` document. Method-specific extension fields
-                    (`scale` / `ranked` / `likert` / `weighted`) hang off each
+                    (`scale` / `ranked` / `likert` / `weighted` / `yesNoAbstain`) hang off each
                     `resultsByGroup[role]` bucket.
                   additionalProperties: { $ref: '#/components/schemas/BackendTally' }
                 excludedVoters:

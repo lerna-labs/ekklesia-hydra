@@ -10,6 +10,7 @@ import { validateBallotDefinition } from '../ballot-validation.js';
 import { buildPrimeSnapshotTx, hydraValueToAmounts, type Amount } from '../tx-builder.js';
 import { adminActionLimiter } from '../rate-limit.js';
 import { countVoterTokens, getHealthProbes, getRegisteredVoters } from '../health-detail.js';
+import { blockfrostUrlIsSet, redactedLog, redactedMessage, redactedText } from '../blockfrost.js';
 
 const router = Router();
 
@@ -490,13 +491,24 @@ router.post('/start', adminActionLimiter, async (req, res) => {
 
     // Wrangler's constructor throws synchronously if HYDRA_API_URL is unset,
     // but it reads BLOCKFROST_API_KEY lazily on first layer 1 use, so the key
-    // is checked explicitly here. Both checks run after the request-shape
-    // guards above (so a bad request against a misconfigured instance still
-    // reports on its own merits) and before the head-OPEN guard below (so a
-    // misconfiguration is named whatever the head state). The construction
-    // sits in a try/catch because an async handler in Express 4 does not turn
-    // a synchronous throw into a response on its own: the request would
-    // otherwise hang until the client times out.
+    // is checked explicitly here. The deposit that follows Init goes through
+    // Wrangler's own provider, built by hydra-sdk from BLOCKFROST_API_KEY alone,
+    // so with BLOCKFROST_API_URL set it would reach the wrong API after Init
+    // and leave an open head without the token: refuse before anything starts.
+    // Both checks run after the request-shape guards above (so a bad request
+    // against a misconfigured instance still reports on its own merits) and
+    // before the head-OPEN guard below (so a misconfiguration is named whatever
+    // the head state). The construction sits in a try/catch because an async
+    // handler in Express 4 does not turn a synchronous throw into a response on
+    // its own: the request would otherwise hang until the client times out.
+    if (blockfrostUrlIsSet()) {
+        return error(
+            res,
+            'CLIENT_INIT_FAILED',
+            'BLOCKFROST_API_URL is set, but the deposit in POST /start goes through Wrangler from @lerna-labs/hydra-sdk, which does not read it. Unset BLOCKFROST_API_URL and set BLOCKFROST_API_KEY to start a head.',
+            503,
+        );
+    }
     if (!process.env.BLOCKFROST_API_KEY) {
         return error(res, 'CLIENT_INIT_FAILED', 'Missing required environment variable: BLOCKFROST_API_KEY', 503);
     }
@@ -504,8 +516,8 @@ router.post('/start', adminActionLimiter, async (req, res) => {
     try {
         wrangler = new Wrangler(process.env.HYDRA_API_URL, undefined, hydraMonitor);
     } catch (err: any) {
-        console.error('Failed to initialize Wrangler for /start:', err);
-        return error(res, 'CLIENT_INIT_FAILED', err?.message || 'Failed to initialize Hydra client', 503);
+        console.error('Failed to initialize Wrangler for /start:', redactedLog(err));
+        return error(res, 'CLIENT_INIT_FAILED', redactedMessage(err) || 'Failed to initialize Hydra client', 503);
     }
 
     try {
@@ -689,8 +701,8 @@ router.post('/start', adminActionLimiter, async (req, res) => {
             alreadyOpen: false,
         }, 202);
     } catch (err: any) {
-        console.error('Failed to start head:', err);
-        return error(res, 'INTERNAL_ERROR', err.message || 'Failed to start head', 500);
+        console.error('Failed to start head:', redactedLog(err));
+        return error(res, 'INTERNAL_ERROR', redactedMessage(err) || 'Failed to start head', 500);
     }
 });
 
@@ -841,7 +853,7 @@ async function primeAndMarkReady(wrangler: Wrangler, admin_wallet: MeshWallet, t
  * Transient stale-input submit errors are still re-drafted up to
  * DEPOSIT_SUBMIT_RETRIES times inside depositResilient.
  */
-async function runDeposits(
+export async function runDeposits(
     inputs: Array<{ txHash: string; outputIndex: number }>,
     admin_wallet: MeshWallet,
     finalizeTimeoutMs: number,
@@ -873,7 +885,7 @@ async function runDeposits(
         await primeAndMarkReady(wrangler, admin_wallet, DEPOSIT_CONFIRM_TIMEOUT_MS, cachedDepositPrime);
     } catch (err: any) {
         cachedDepositStatus = 'FAILED';
-        cachedDepositError = err?.message ?? String(err);
+        cachedDepositError = redactedText(err);
         await persistSession();
         console.error(`[deposit] Deposit did not finalize — ballot is NOT active: ${cachedDepositError}`);
     } finally {

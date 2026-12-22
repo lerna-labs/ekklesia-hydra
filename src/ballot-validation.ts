@@ -13,7 +13,7 @@
 // in MeshSDK / Blockfrost.
 
 import type { BallotDefinition, BallotQuestion } from './types.js';
-import { ROLE_TOKEN_TAG } from './types.js';
+import { KNOWN_VOTE_METHODS, ROLE_TOKEN_TAG } from './types.js';
 
 /** Roles permitted in ballot.roleWeighting. Matches the HRP_TO_ROLE range. */
 const ALLOWED_ROLES = new Set(['drep', 'pool', 'stake']);
@@ -77,6 +77,38 @@ function validateOptions(
     return null;
 }
 
+/** Methods whose questions may carry a `threshold`. */
+const THRESHOLD_METHODS = new Set<string>(['binary', 'single-choice', 'yes-no-abstain']);
+
+/**
+ * Validate a question's optional `threshold`: accepted only on binary,
+ * single-choice and yes-no-abstain questions, as integers
+ * `{numerator, denominator}` with `denominator >= 1` and
+ * `0 <= numerator < denominator`. Format only: Hydra never evaluates it.
+ */
+function validateThreshold(q: BallotQuestion): string | null {
+    const t = (q as { threshold?: unknown }).threshold;
+    if (t === undefined) return null;
+    const label = `"${q.questionId}" threshold`;
+    if (!THRESHOLD_METHODS.has(q.method)) {
+        return `${label} is not supported on ${q.method} questions: only binary, single-choice and yes-no-abstain accept a threshold`;
+    }
+    if (typeof t !== 'object' || t === null || Array.isArray(t)) {
+        return `${label} must be an object {numerator, denominator}`;
+    }
+    const { numerator, denominator } = t as { numerator?: unknown; denominator?: unknown };
+    if (!Number.isInteger(numerator) || !Number.isInteger(denominator)) {
+        return `${label}: numerator and denominator must both be integers`;
+    }
+    if ((denominator as number) < 1) {
+        return `${label}: denominator must be >= 1`;
+    }
+    if ((numerator as number) < 0 || (numerator as number) >= (denominator as number)) {
+        return `${label}: numerator must satisfy 0 <= numerator < denominator (the share must be strictly above the threshold, so 1 is unreachable)`;
+    }
+    return null;
+}
+
 /**
  * Validate the questions array of a BallotDefinition before minting. Enforces
  * method-level structural requirements so broken ballots never get locked
@@ -128,6 +160,15 @@ export function validateBallotDefinition(ballot: BallotDefinition): string | nul
             return `"${q.questionId}" uses legacy field "abstainAllowed" — replaced by "requireAnswer" with inverted semantics (abstain is now allowed by default; set requireAnswer:true only to force an answer)`;
         }
 
+        // Known-method allowlist: an unknown method fails closed here, before
+        // minting and on rehydrate, rather than breaking /vote and settlement.
+        if (!(KNOWN_VOTE_METHODS as readonly string[]).includes(q.method)) {
+            return `"${q.questionId}" has unknown method "${String(q.method)}", allowed: ${KNOWN_VOTE_METHODS.join(', ')}`;
+        }
+
+        const thresholdErr = validateThreshold(q);
+        if (thresholdErr) return thresholdErr;
+
         // Optional content-hash commitment. Hydra treats the hash as opaque
         // bytes; we only enforce the format so invalid commitments can't
         // sneak into the merkle root.
@@ -163,6 +204,12 @@ export function validateBallotDefinition(ballot: BallotDefinition): string | nul
             }
             const err = validateGrid(`"${q.questionId}" ratingRange`, q.ratingRange);
             if (err) return err;
+        }
+
+        if (q.method === 'yes-no-abstain') {
+            if (!q.options || q.options.length === 0) {
+                return `"${q.questionId}" is yes-no-abstain but has no options`;
+            }
         }
 
         if (q.method === 'weighted') {
@@ -202,6 +249,17 @@ export function validateBallotDefinition(ballot: BallotDefinition): string | nul
                 return `"${q.questionId}" multi-choice: maxSelections (${max}) exceeds options.length (${q.options.length})`;
             }
         }
+    }
+    return null;
+}
+
+/** POST /prepare and /prepare/update only: refuse a stake HRP that does not belong to the network (CIP-5). */
+export function validateCredentialPrefixForNetwork(ballot: BallotDefinition, network: number): string | null {
+    const wrong = network === 1 ? 'stake_test' : 'stake';
+    const right = network === 1 ? 'stake' : 'stake_test';
+    const accepted = ballot.ekklesia?.acceptedCredentials;
+    if (Array.isArray(accepted) && accepted.includes(wrong)) {
+        return `ekklesia.acceptedCredentials lists "${wrong}", which is not a ${network === 1 ? 'mainnet' : 'testnet'} stake prefix (HYDRA_NETWORK=${network}); use "${right}"`;
     }
     return null;
 }
