@@ -1,5 +1,23 @@
 # @lerna-labs/hydra-middleware
 
+## 1.3.0
+
+### Minor Changes
+
+- f9dc87c: New optional `BLOCKFROST_API_URL` sends the express API's own Blockfrost calls (the raw requests in the L1 ballot handlers, the health probe and the Mesh providers it builds) to a Blockfrost-compatible API that wants the key in the `project_id` header, such as Iagon Insight. `getAdmin` and `Wrangler` come from `@lerna-labs/hydra-sdk`, which builds their providers itself, so this change does not alter them. The URL is accepted with or without `/api/v0`, and the header carries `BLOCKFROST_API_KEY` when it is set. The L1 ballot handlers now accept either variable or both and name both when neither is set. `POST /start` refuses while `BLOCKFROST_API_URL` is set, because its deposit goes through `Wrangler`, which does not read it; with the URL unset it needs `BLOCKFROST_API_KEY` as before. With the URL set, a `BLOCKFROST_API_KEY` that holds a base URL is refused, so a credential in a URL is never sent as a header. A `BLOCKFROST_API_KEY` in the format of a known provider is also refused when the host of `BLOCKFROST_API_URL` is not that provider's, and a key in no known format is allowed to any host. `BLOCKFROST_API_URL` must be an `http://` or `https://` URL; any other value is refused. The key and the URL are redacted from error responses and log lines. With the URL unset, behavior is unchanged.
+- 5365909: `BLOCKFROST_API_KEY` can now hold the full base URL of a Blockfrost-compatible API (a value starting with `http://` or `https://`), so L1 operations keep working after blockfrost.io closes. `POST /prepare`, `/prepare/cancel`, `/prepare/update`, `/prepare/handoff` and `/sweep` then send every request, the slot lookups and the handoff datum read included, to that URL. A project id behaves as before, and the key and any credential inside a base URL are redacted from the error responses and log lines of the L1 ballot handlers, `POST /start` and its deposit error.
+- cc51057: Add the `yes-no-abstain` vote method, where a voter answers Yes, No or Abstain independently on each option of a question and may skip options. Questions of method `binary`, `single-choice` and `yes-no-abstain` can also carry an optional `threshold` (an integer fraction below 1), which `/prepare` checks for format but never evaluates. A ballot naming a method Hydra does not know is now refused at `/prepare` and `/start`.
+
+### Patch Changes
+
+- 73d4ddc: `POST /settle/burn` and the deprecated `POST /settle` now wait for each burn they queued to reach a confirmed snapshot before answering, so `remaining` counts the voter tokens actually left in the head and an immediate repeat call is no longer refused because of the previous call's own burns. A burn that fails is counted in `failed`; so is one that does not reach a confirmed snapshot within the wait, and a repeat call is refused until that burn is applied or fails.
+- da198e3: `POST /settle/close`, and the deprecated `POST /close` and `POST /settle`, now wait for the head to finalize until its contestation deadline plus `CLOSE_FINAL_BUFFER_MS` (default 10 minutes), and send Fanout whenever the head can fan out, so a late chain-time update no longer fails the request with a timeout.
+- a9b3001: Raise `@lerna-labs/ekklesia-helpers` to `^4.0.1`. `mongoose` is now an optional peer of that package, so the express API no longer installs it, and `canonicalBytes` produces the same bytes as before.
+- 7e3ed56: Raise the `mongoose` override to `^9.12.2`, which fixes GHSA-xfcm-rmv3-crmq and GHSA-25v4-hrwm-qj9f.
+- 5169fdf: `POST /prepare` and `POST /prepare/update` now refuse a ballot whose `ekklesia.acceptedCredentials` lists `stake` when `HYDRA_NETWORK` is 0, or `stake_test` when it is 1, with a 400 that names the prefix and the network. Ballots already pinned with such a list still load on `/start` and when a session is rehydrated.
+- f25326c: Refresh the lockfile so ws resolves 7.5.14 and 8.23.1, the patched releases for GHSA-37g9-w4hg-h9qr, and cross-spawn resolves 7.1.2, the patched release for GHSA-ghv9-86vm-4v8m. The lockfile previously resolved ws 7.5.13, ws 8.21.1 and cross-spawn 7.0.6.
+- e4b2bff: Include the Apache-2.0 LICENSE file in the container image at /app/LICENSE.
+
 ## 1.2.1
 
 ### Patch Changes
