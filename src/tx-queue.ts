@@ -29,8 +29,9 @@ export function isContending(type: TxType): boolean {
 }
 
 /**
- * How long one contending entry may keep later ones waiting. Past this it is
- * treated as stuck; the head's own ledger still decides which tx is valid.
+ * How long after it is submitted one contending entry may keep later ones
+ * waiting. Past this it is treated as stuck and the worker dispatches the next;
+ * the head's own ledger still decides which tx is valid.
  */
 export const CONTENTION_HOLD_MS = 10_000;
 
@@ -51,6 +52,8 @@ export interface TxQueueEntry {
     createdAt: number;
     /** Timestamp of last state update. */
     updatedAt: number;
+    /** Timestamp when the entry was last sent to the head. */
+    submittedAt?: number;
     /** Error reason if state === FAILED. */
     error?: string;
     /** Number of submission attempts. */
@@ -132,7 +135,7 @@ export class TxQueue extends EventEmitter {
         await this.updateState(id, 'BUILT');
         this.emit('enqueued', { id }); // signal worker to re-check
     }
-    async markSubmitted(id: string): Promise<void> { await this.updateState(id, 'SUBMITTED'); }
+    async markSubmitted(id: string): Promise<void> { await this.updateState(id, 'SUBMITTED', { submittedAt: Date.now() }); }
     async markAccepted(id: string): Promise<void> {
         const entry = this.entries.get(id);
         await this.updateState(id, 'ACCEPTED');
@@ -353,17 +356,16 @@ export class TxQueue extends EventEmitter {
         return false;
     }
 
-    /** Check if any contending tx younger than CONTENTION_HOLD_MS is in-flight. */
-    hasContendingInFlight(): boolean {
-        const cutoff = Date.now() - CONTENTION_HOLD_MS;
+    /** Milliseconds until no in-flight contending tx holds the next one back; 0 when none does. */
+    contentionHoldRemaining(): number {
+        let until = 0;
         for (const entry of this.entries.values()) {
             if (isContending(entry.type) &&
-                entry.createdAt > cutoff &&
                 (entry.state === 'SUBMITTED' || entry.state === 'ACCEPTED')) {
-                return true;
+                until = Math.max(until, (entry.submittedAt ?? entry.updatedAt) + CONTENTION_HOLD_MS);
             }
         }
-        return false;
+        return Math.max(0, until - Date.now());
     }
 
     /** True when zero entries are in active processing states. */

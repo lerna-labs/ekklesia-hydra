@@ -720,9 +720,9 @@ async function withVoterLock<T>(voterId: string, fn: () => Promise<T>): Promise<
 // Ballot-token lock. Every first vote and /register spends the one ballot-token
 // UTxO, so each must be resolved against the output of the one before it. The
 // TRP resolves against the last confirmed snapshot, so the lock is held until
-// the tx is APPLIED, not just accepted. Always taken inside the voter lock,
-// never the other way round. Every wait is bounded, so one stuck tx cannot
-// block later voters.
+// the tx is APPLIED, not just accepted. /vote takes it inside the voter lock and
+// /register takes it alone; nothing takes the voter lock while holding it. Every
+// wait is bounded, so one stuck tx cannot block later voters.
 // ---------------------------------------------------------------------------
 
 /** Longest wait for a turn; leaves room inside a 30s client timeout. */

@@ -7,7 +7,8 @@
  *
  * - Global throttle: max ~100 txs in SUBMITTED+ACCEPTED state
  * - Per-voter ordering: same voter's txs dispatched sequentially
- * - Contention serialization: register/vote-and-register wait for SnapshotConfirmed
+ * - Contention serialization: register/vote-and-register wait for SnapshotConfirmed,
+ *   for at most CONTENTION_HOLD_MS
  * - Non-contending concurrency: cast_vote/count_vote dispatch in parallel
  */
 
@@ -31,6 +32,7 @@ function isRetryable(reason: string): boolean {
 export class QueueWorker {
     private running = false;
     private dispatchTimer: ReturnType<typeof setTimeout> | null = null;
+    private holdTimer: ReturnType<typeof setTimeout> | null = null;
     private lastSnapshotNumber: number | null = null;
     private lastSnapshotHeadId: string | null = null;
 
@@ -73,6 +75,10 @@ export class QueueWorker {
         if (this.dispatchTimer) {
             clearTimeout(this.dispatchTimer);
             this.dispatchTimer = null;
+        }
+        if (this.holdTimer) {
+            clearTimeout(this.holdTimer);
+            this.holdTimer = null;
         }
         debug('[queue-worker] Stopped');
     }
@@ -171,6 +177,15 @@ export class QueueWorker {
         }, 10); // 10ms debounce
     }
 
+    /** Dispatch once more when the current contention hold expires. */
+    private scheduleHoldExpiry(remainingMs: number): void {
+        if (!this.running || this.holdTimer) return;
+        this.holdTimer = setTimeout(() => {
+            this.holdTimer = null;
+            this.scheduleDispatch();
+        }, remainingMs);
+    }
+
     /** Main dispatch logic — pick eligible entries and submit to head. */
     private async dispatch(): Promise<void> {
         if (!this.running) return;
@@ -205,8 +220,11 @@ export class QueueWorker {
             }
 
             // Contention serialization: only one contending tx at a time
-            if (isContending(entry.type) && this.queue.hasContendingInFlight()) {
-                continue; // wait for current contending tx to confirm
+            const holdMs = isContending(entry.type) ? this.queue.contentionHoldRemaining() : 0;
+            if (holdMs > 0) {
+                // Wait for the current contending tx to confirm, or for its hold to expire.
+                this.scheduleHoldExpiry(holdMs);
+                continue;
             }
 
             // Submit to head via WebSocket

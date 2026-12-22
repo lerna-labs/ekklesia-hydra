@@ -608,7 +608,8 @@ paths:
       summary: Register a voter (mint voter token in-head)
       description: |
         Mints the voter's ephemeral in-head token. Idempotent against existing
-        registration — returns 409 if the voter is already in the cache.
+        registration — returns 409 if the voter is already in the cache, or if
+        the head has already accepted a registration for the voter.
       requestBody:
         required: true
         content:

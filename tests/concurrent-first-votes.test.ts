@@ -40,7 +40,8 @@ class FakeHead {
     accepted = 0;
     resolving = 0;
     maxResolvingCast = 0;
-    trpHangsFor: string | null = null;
+    trpHangsFor = new Set<string>();
+    trpFrozen = false;
 
     private onNewTx(msg: any) {
         const tx = deserializeTx(msg.transaction.cborHex);
@@ -66,6 +67,7 @@ class FakeHead {
         setTimeout(() => this.ws.emit('message', { tag: 'SnapshotConfirmed', snapshot: { number: 1, confirmed: [{ txId }] } }), SNAPSHOT_MS);
         if (name) {
             setTimeout(() => {
+                if (this.trpFrozen) return;
                 this.trpBallotRef = `${txId}#1`;
                 this.voterRefs.set(name, `${txId}#0`);
             }, SNAPSHOT_MS + TRP_LAG_MS);
@@ -116,7 +118,7 @@ vi.mock('../src/trp-client.js', async () => {
     return {
         TRPClientLogged: class {
             async voteAndRegisterTx(a: any) {
-                if (hoisted.head.trpHangsFor === hex(a.userId)) return new Promise(() => {});
+                if (hoisted.head.trpHangsFor.has(hex(a.userId))) return new Promise(() => {});
                 return { tx: buildVoteAndRegisterTx({ ...base(a), ...gas(a), ...vote(a) }) };
             }
             async registerVoterTx(a: any) {
@@ -143,7 +145,8 @@ vi.mock('../src/trp-client.js', async () => {
 });
 
 import { deserializeTx } from '@meshsdk/core-cst';
-import { txQueue, voterIdToTokenName } from '../src/helpers.js';
+import { enqueueAndWait, txQueue, voterIdToTokenName } from '../src/helpers.js';
+import { buildPrimeSnapshotTx } from '../src/tx-builder.js';
 import { QueueWorker } from '../src/queue-worker.js';
 import router from '../src/routes/voting.js';
 
@@ -240,12 +243,91 @@ describe('concurrent first votes', () => {
     it('a resolve that hangs releases the next within the bound and submits nothing', async () => {
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
         const [hung, next] = [newVoter(), newVoter()];
-        hoisted.head.trpHangsFor = voterIdToTokenName(hung);
+        hoisted.head.trpHangsFor.add(voterIdToTokenName(hung));
 
         const both = Promise.all([vote(hung), vote(next)]);
         await advance(6_000);
         expect((await both).map((r) => r.status)).toEqual([503, 200]);
         expect(hoisted.head.accepted).toBe(1);
+    });
+});
+
+describe('waits that run out', () => {
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] }); });
+
+    it('answers 503 after 20 seconds in line, then serves later votes', async () => {
+        const hung = Array.from({ length: 5 }, newVoter);
+        hung.forEach((v) => hoisted.head.trpHangsFor.add(voterIdToTokenName(v)));
+        // Each hung resolve holds the turn for 5 seconds. The fifth joins later, so its
+        // own limit has not passed when its turn comes at 20 seconds.
+        const votes = hung.slice(0, 4).map((v) => vote(v));
+        await advance(100);
+        votes.push(vote(hung[4]));
+        await advance(100);
+
+        const late = vote(newVoter());
+        await advance(26_000, 250);
+        const result = await late;
+        expect(result.status).toBe(503);
+        expect(result.body.message).toMatch(/waiting/);
+        await Promise.all(votes);
+        expect(hoisted.head.accepted).toBe(0);
+
+        const next = vote(newVoter());
+        await advance(500);
+        expect((await next).status).toBe(200);
+    });
+
+    it('answers 503 when the resolver stays behind the head', async () => {
+        hoisted.head.trpFrozen = true;
+        const results = Promise.all([vote(newVoter()), vote(newVoter())]);
+        await advance(3_000);
+        const [first, second] = await results;
+        expect(first.status).toBe(200);
+        expect(second.status).toBe(503);
+        expect(second.body.message).toMatch(/behind the head/);
+        expect(hoisted.head.accepted).toBe(1);
+    });
+});
+
+describe('a finalize queued behind an unanswered first vote', () => {
+    const finalizeState = () => txQueue.get('finalize:test')?.state;
+
+    async function queueFinalizeBehindStuckVote() {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+        const stuck = newVoter();
+        hoisted.head.behaviour.set(voterIdToTokenName(stuck), 'swallow');
+        void vote(stuck);
+        await advance(1_000);
+
+        const [txHash, outputIndex] = hoisted.head.trpBallotRef.split('#');
+        const cbor = buildPrimeSnapshotTx({
+            address: ADMIN,
+            inputRef: { txHash, outputIndex: Number(outputIndex) },
+            inputValue: [{ unit: 'lovelace', quantity: '3000000' }],
+            inlineDatumCborHex: null,
+        });
+        void enqueueAndWait({ id: 'finalize:test', type: 'finalize', unsignedCborHex: cbor, signedCborHex: cbor }).catch(() => {});
+        await advance(200);
+    }
+
+    it('is sent when the hold expires, without polling in between', async () => {
+        await queueFinalizeBehindStuckVote();
+        const dispatch = vi.spyOn(worker as any, 'dispatch');
+        await advance(8_000);
+        expect(finalizeState()).toBe('BUILT');
+        expect(dispatch).not.toHaveBeenCalled();
+        await advance(2_000);
+        expect(finalizeState()).toBe('APPLIED');
+    });
+
+    it('leaves no timer behind when the worker stops', async () => {
+        await queueFinalizeBehindStuckVote();
+        const timers = vi.getTimerCount();
+        worker.stop();
+        expect(vi.getTimerCount()).toBe(timers - 1);
+        await advance(11_000, 1_000);
+        expect(finalizeState()).toBe('BUILT');
     });
 });
 
