@@ -136,7 +136,7 @@ paths:
                   default: 3
                 cip179:
                   type: boolean
-                  description: If true, attach CIP-179 surveyDetails as label 17 metadata.
+                  description: Not available. `true` is refused with 400 INVALID_INPUT and no transaction is built; absent or false has no effect.
                   default: false
                 resultsAddress:
                   type: string
@@ -263,7 +263,7 @@ paths:
                     txHash: { type: string }
                     outputIndex: { type: integer, minimum: 0 }
                 gasAmount: { type: integer, default: 3 }
-                cip179: { type: boolean, default: false }
+                cip179: { type: boolean, default: false, description: 'Not available. `true` is refused with 400 INVALID_INPUT; absent or false has no effect.' }
                 resultsAddress: { type: string, description: Echoed back for use by /start and /prepare/handoff. }
       responses:
         '200':
@@ -608,7 +608,8 @@ paths:
       summary: Register a voter (mint voter token in-head)
       description: |
         Mints the voter's ephemeral in-head token. Idempotent against existing
-        registration — returns 409 if the voter is already in the cache.
+        registration — returns 409 if the voter is already in the cache, or if
+        the head has already accepted a registration for the voter.
       requestBody:
         required: true
         content:
@@ -640,6 +641,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/IneligibleVoter' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/Unavailable' }
 
   /vote:
     post:
