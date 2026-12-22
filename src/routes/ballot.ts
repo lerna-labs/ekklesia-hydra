@@ -6,13 +6,14 @@ import {blake2b256, bytesToHex, computePackage} from '@lerna-labs/hydra-proof';
 import {blake2b} from 'blakejs';
 import {checkBallotModifiable, error, HYDRA_NETWORK, hydraMonitor, ipfs, success} from '../helpers.js';
 import {getCachedResultsAddress} from './lifecycle.js';
-import {toBallotSurveyDetails} from '../cip179.js';
 import type {BallotDefinition} from '../types.js';
 import {BALLOT_DEFINITION_PREFIX, BALLOT_INSTANCE_PREFIX, buildAssetName} from '../types.js';
 import {validateBallotDefinition, validateCredentialPrefixForNetwork} from '../ballot-validation.js';
 import {blockfrostConfigProblem, blockfrostGet, createBlockfrostProvider, redactedLog, redactedMessage} from '../blockfrost.js';
 
 const router = Router();
+
+const CIP179_UNAVAILABLE = 'CIP-179 metadata is not available: remove the cip179 flag or set it to false.';
 
 /** Matches a Cardano transaction hash: exactly 64 lowercase hex characters (blake2b_256 digest). */
 const TX_HASH_RE = /^[0-9a-f]{64}$/;
@@ -87,7 +88,7 @@ async function timestampToSlot(isoTimestamp: string, blockfrostKey: string | und
  *   namespace: string        — e.g. "vote.ekklesia.intersect.budget2026"
  *   ballot: BallotDefinition — full ballot spec (CIP-179 core + ekklesia extension)
  *   gasAmount?: number       — ADA to include as gas UTxOs for in-head ops (default 100)
- *   cip179?: boolean         — if true, attach CIP-179 surveyDetails as label 17 metadata (default false)
+ *   cip179?: boolean         — not available: `true` is refused with 400 INVALID_INPUT; absent or false changes nothing
  */
 router.post('/prepare', async (req, res) => {
     const { namespace, ballot, gasAmount, cip179, resultsAddress } = req.body as {
@@ -100,6 +101,10 @@ router.post('/prepare', async (req, res) => {
 
     if (!namespace || !ballot) {
         return error(res, 'MISSING_FIELDS', 'Missing required fields: namespace, ballot', 400);
+    }
+
+    if (cip179) {
+        return error(res, 'INVALID_INPUT', CIP179_UNAVAILABLE, 400);
     }
 
     const ballotError = validateBallotDefinition(ballot) ?? validateCredentialPrefixForNetwork(ballot, HYDRA_NETWORK);
@@ -259,12 +264,6 @@ router.post('/prepare', async (req, res) => {
         // Transaction validity must not exceed the timelocked script's invalidHereafter.
         // The voting window open time MUST be in the future to allow minting.
         txBuilder.invalidHereafter(votingOpenSlot);
-
-        // Optionally attach CIP-179 surveyDetails as label 17 metadata
-        if (cip179) {
-            const surveyDetails = toBallotSurveyDetails(ballotWithMerkle);
-            txBuilder.metadataValue(17, surveyDetails as unknown as object);
-        }
 
         const unsignedTx = await txBuilder
             .changeAddress(admin_address)
@@ -453,6 +452,10 @@ router.post('/prepare/update', async (req, res) => {
         return error(res, 'MISSING_FIELDS', 'Missing required fields: namespace, ballot, definitionUtxo, instanceUtxo', 400);
     }
 
+    if (cip179) {
+        return error(res, 'INVALID_INPUT', CIP179_UNAVAILABLE, 400);
+    }
+
     const ballotError = validateBallotDefinition(ballot) ?? validateCredentialPrefixForNetwork(ballot, HYDRA_NETWORK);
     if (ballotError) {
         return error(res, 'INVALID_INPUT', ballotError, 400);
@@ -582,11 +585,6 @@ router.post('/prepare/update', async (req, res) => {
 
         // No mint/burn, but stay inside the timelock window anyway for consistency.
         txBuilder.invalidHereafter(votingOpenSlot);
-
-        if (cip179) {
-            const surveyDetails = toBallotSurveyDetails(ballotWithMerkle);
-            txBuilder.metadataValue(17, surveyDetails as unknown as object);
-        }
 
         const unsignedTx = await txBuilder
             .changeAddress(admin_address)

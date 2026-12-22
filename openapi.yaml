@@ -136,7 +136,7 @@ paths:
                   default: 3
                 cip179:
                   type: boolean
-                  description: If true, attach CIP-179 surveyDetails as label 17 metadata.
+                  description: Not available. `true` is refused with 400 INVALID_INPUT and no transaction is built; absent or false has no effect.
                   default: false
                 resultsAddress:
                   type: string
@@ -263,7 +263,7 @@ paths:
                     txHash: { type: string }
                     outputIndex: { type: integer, minimum: 0 }
                 gasAmount: { type: integer, default: 3 }
-                cip179: { type: boolean, default: false }
+                cip179: { type: boolean, default: false, description: 'Not available. `true` is refused with 400 INVALID_INPUT; absent or false has no effect.' }
                 resultsAddress: { type: string, description: Echoed back for use by /start and /prepare/handoff. }
       responses:
         '200':
